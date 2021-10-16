@@ -2303,7 +2303,7 @@ namespace ClosedXML.Excel
             {
                 cellsUsed = cellsUsed.Union(
                     Worksheet.ConditionalFormats
-                        .SelectMany(cf => cf.Ranges.GetIntersectedRanges(RangeAddress))
+                        .SelectMany(cf => cf.Ranges.GetIntersectedRanges(_rangeAddress))
                         .Select(selector)
                         .Where(predicate)
                 );
@@ -2312,7 +2312,7 @@ namespace ClosedXML.Excel
             {
                 cellsUsed = cellsUsed.Union(
                     Worksheet.DataValidations
-                        .GetAllInRange(RangeAddress)
+                        .GetAllInRange(_rangeAddress)
                         .SelectMany(dv => dv.Ranges)
                         .Select(selector)
                         .Where(predicate)
@@ -2321,7 +2321,7 @@ namespace ClosedXML.Excel
             if (options.HasFlag(XLCellsUsedOptions.MergedRanges))
             {
                 cellsUsed = cellsUsed.Union(
-                    Worksheet.MergedRanges.GetIntersectedRanges(RangeAddress)
+                    Worksheet.MergedRanges.GetIntersectedRanges(_rangeAddress)
                         .Select(selector)
                         .Where(predicate)
                 );
