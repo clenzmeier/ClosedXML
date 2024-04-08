@@ -4,6 +4,7 @@ using ClosedXML.Tests.Utils;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 
@@ -170,6 +171,22 @@ namespace ClosedXML.Tests.Excel
                 Assert.AreEqual(XLSubtotalFunction.Average, subtotals[0]);
                 Assert.AreEqual(XLSubtotalFunction.Count, subtotals[1]);
                 Assert.AreEqual(XLSubtotalFunction.Sum, subtotals[2]);
+            }
+        }
+
+        [Test]
+        public void CanLoadPivotTableWithBorder()
+        {
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"TryToLoad\PivotTableWithBorder.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var pt = wb.Worksheet(1).PivotTables.PivotTable("PivotTable1");
+                var border = pt.RowLabels.Single().StyleFormats.DataValuesFormat.Style.Border;
+
+                Assert.AreEqual(XLBorderStyleValues.Thin, border.LeftBorder);
+                Assert.AreEqual(XLBorderStyleValues.Thin, border.TopBorder);
+                Assert.AreEqual(XLBorderStyleValues.Thin, border.RightBorder);
+                Assert.AreEqual(XLBorderStyleValues.Thin, border.BottomBorder);
             }
         }
 
@@ -371,10 +388,10 @@ namespace ClosedXML.Tests.Excel
             using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\ExternalLinks\WorkbookWithExternalLink.xlsx")))
             {
                 Assert.DoesNotThrow(() => new XLWorkbook(stream, new LoadOptions { RecalculateAllFormulas = false }));
-                Assert.Throws<ArgumentOutOfRangeException>(() => new XLWorkbook(stream, new LoadOptions { RecalculateAllFormulas = true }));
+                Assert.Throws<NotImplementedException>(() => new XLWorkbook(stream, new LoadOptions { RecalculateAllFormulas = true }));
 
-                Assert.AreEqual(XLEventTracking.Disabled, new XLWorkbook(stream, new LoadOptions { EventTracking = XLEventTracking.Disabled }).EventTracking);
-                Assert.AreEqual(XLEventTracking.Enabled, new XLWorkbook(stream, new LoadOptions { EventTracking = XLEventTracking.Enabled }).EventTracking);
+                Assert.AreEqual(30, new XLWorkbook(stream, new LoadOptions { Dpi = new Point(30, 14) }).DpiX);
+                Assert.AreEqual(14, new XLWorkbook(stream, new LoadOptions { Dpi = new Point(30, 14) }).DpiY);
             }
         }
 
@@ -406,6 +423,64 @@ namespace ClosedXML.Tests.Excel
         }
 
         [Test]
+        public void CanCorrectLoadWorkbookDefaultColumnWidth()
+        {
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Examples\Styles\DefaultStyles.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var defaultColumnWidth = wb.ColumnWidth;
+                var pixelWidth = XLHelper.NoCToPixels(defaultColumnWidth, wb.Style.Font, wb);
+                Assert.AreEqual(8.43, defaultColumnWidth, XLHelper.Epsilon);
+                Assert.AreEqual(64, pixelWidth);
+            }
+
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"TryToLoad\DefaultColumnWidth.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var defaultColumnWidth = wb.ColumnWidth;
+                var pixelWidth = XLHelper.NoCToPixels(defaultColumnWidth, wb.Style.Font, wb);
+                Assert.AreEqual(8.5, defaultColumnWidth, XLHelper.Epsilon);
+                Assert.AreEqual(56, pixelWidth);
+            }
+        }
+
+        [Test]
+        public void CanCorrectLoadWorksheetBaseColumnWidth()
+        {
+            // default calibi font case
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Examples\Styles\DefaultStyles.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var ws = wb.Worksheet(1);
+                Assert.AreEqual(8.43, ws.ColumnWidth, XLHelper.Epsilon);
+                Assert.AreEqual(8.43, ws.Column(1).Width, XLHelper.Epsilon);
+            }
+
+            // worksheet has base column width.
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"TryToLoad\BaseColumnWidth.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var ws = wb.Worksheet(1);
+                Assert.AreEqual(11.17, ws.ColumnWidth, XLHelper.Epsilon);
+                Assert.AreEqual(11.17, ws.Column(1).Width, XLHelper.Epsilon);
+            }
+        }
+
+        [Test]
+        public void CanCorrectLoadWorksheetDefaultColumnWidth()
+        {
+            // worksheet has default column width.
+            using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"TryToLoad\SheetDefaultColumnWidth.xlsx")))
+            using (var wb = new XLWorkbook(stream))
+            {
+                var ws = wb.Worksheet(1);
+                double pixelWidth = XLHelper.NoCToPixels(ws.Column(1).Width, ws.Style.Font, wb);
+                Assert.AreEqual(19.75, ws.ColumnWidth, XLHelper.Epsilon);
+                Assert.AreEqual(163, pixelWidth, XLHelper.Epsilon);
+            }
+        }
+
+        [Test]
         public void CanLoadFileWithInvalidSelectedRanges()
         {
             using (var stream = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(@"Other\SelectedRanges\InvalidSelectedRange.xlsx")))
@@ -429,18 +504,18 @@ namespace ClosedXML.Tests.Excel
 
                 Assert.AreEqual("Page 1", ws.Name);
 
-                var expected = new Dictionary<string, string>()
+                var expected = new Dictionary<string, XLCellValue>
                 {
                     ["A1"] = "Action Plan.Name",
                     ["B1"] = "Action Plan.Description",
                     ["A2"] = "Jerry",
                     ["B2"] = "This is a longer Text.\nSecond line.\nThird line.",
-                    ["A3"] = "",
-                    ["B3"] = ""
+                    ["A3"] = Blank.Value,
+                    ["B3"] = Blank.Value
                 };
 
                 foreach (var pair in expected)
-                    Assert.AreEqual(pair.Value, ws.Cell(pair.Key).GetString(), pair.Key);
+                    Assert.AreEqual(pair.Value, ws.Cell(pair.Key).Value, pair.Key);
             }
         }
 
@@ -541,6 +616,17 @@ namespace ClosedXML.Tests.Excel
                     Assert.AreEqual(manager, wb.Properties.Manager);
                 }
             }
+        }
+
+        [Test]
+        public void CanLoadEmptyStyles()
+        {
+            // Stylesheet part exists, but no style collection elements are present
+            TestHelper.LoadAndAssert(wb =>
+            {
+                using var ms = new MemoryStream();
+                wb.SaveAs(ms, true);
+            }, @"TryToLoad\EmptyStyles.xlsx");
         }
     }
 }

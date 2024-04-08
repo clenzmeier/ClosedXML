@@ -1,3 +1,5 @@
+#nullable disable
+
 using ClosedXML.Excel.Drawings;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -36,6 +38,18 @@ namespace ClosedXML.Excel
             }
         }
 
+        private static readonly String[] XLFontUnderlineValuesStrings =
+        {
+            "double",
+            "doubleAccounting",
+            "none",
+            "single",
+            "singleAccounting"
+        };
+
+        public static string ToOpenXmlString(this XLFontUnderlineValues value)
+            => XLFontUnderlineValuesStrings[(int)value];
+
         public static OrientationValues ToOpenXml(this XLPageOrientation value)
         {
             switch (value)
@@ -71,6 +85,26 @@ namespace ClosedXML.Excel
                     throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
             }
         }
+
+        private static readonly String[] XLFontVerticalTextAlignmentValuesStrings =
+        {
+            "baseline",
+            "subscript",
+            "superscript"
+        };
+
+        public static String ToOpenXmlString(this XLFontVerticalTextAlignmentValues value)
+            => XLFontVerticalTextAlignmentValuesStrings[(int)value];
+
+        private static readonly String[] XLFontSchemeStrings =
+        {
+            "none",
+            "major",
+            "minor"
+        };
+
+        public static String ToOpenXml(this XLFontScheme value)
+            => XLFontSchemeStrings[(int)value];
 
         public static PatternValues ToOpenXml(this XLFillPatternValues value)
         {
@@ -492,26 +526,16 @@ namespace ClosedXML.Excel
             }
         }
 
-        public static PhoneticAlignmentValues ToOpenXml(this XLPhoneticAlignment value)
+        private static readonly String[] XLPhoneticAlignmentStrings =
         {
-            switch (value)
-            {
-                case XLPhoneticAlignment.Center:
-                    return PhoneticAlignmentValues.Center;
+            "center",
+            "distributed",
+            "left",
+            "noControl"
+        };
 
-                case XLPhoneticAlignment.Distributed:
-                    return PhoneticAlignmentValues.Distributed;
-
-                case XLPhoneticAlignment.Left:
-                    return PhoneticAlignmentValues.Left;
-
-                case XLPhoneticAlignment.NoControl:
-                    return PhoneticAlignmentValues.NoControl;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
+        public static String ToOpenXmlString(this XLPhoneticAlignment value)
+            => XLPhoneticAlignmentStrings[(int)value];
 
         public static PhoneticValues ToOpenXml(this XLPhoneticType value)
         {
@@ -533,6 +557,17 @@ namespace ClosedXML.Excel
                     throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
             }
         }
+
+        private static readonly String[] XLPhoneticTypeStrings =
+        {
+            "fullwidthKatakana",
+            "halfwidthKatakana",
+            "Hiragana",
+            "noConversion"
+        };
+
+        public static String ToOpenXmlString(this XLPhoneticType value)
+            => XLPhoneticTypeStrings[(int)value];
 
         public static DataConsolidateFunctionValues ToOpenXml(this XLPivotSummary value)
         {
@@ -876,6 +911,24 @@ namespace ClosedXML.Excel
 
                 case UnderlineValues.SingleAccounting:
                     return XLFontUnderlineValues.SingleAccounting;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
+            }
+        }
+
+        public static XLFontScheme ToClosedXml(this FontSchemeValues value)
+        {
+            switch (value)
+            {
+                case FontSchemeValues.None:
+                    return XLFontScheme.None;
+
+                case FontSchemeValues.Major:
+                    return XLFontScheme.Major;
+
+                case FontSchemeValues.Minor:
+                    return XLFontScheme.Minor;
 
                 default:
                     throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");

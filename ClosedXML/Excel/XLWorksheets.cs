@@ -45,7 +45,7 @@ namespace ClosedXML.Excel
             return _worksheets.ContainsKey(sheetName);
         }
 
-        public bool TryGetWorksheet(string sheetName, out IXLWorksheet worksheet)
+        public bool TryGetWorksheet(string sheetName, out IXLWorksheet? worksheet)
         {
             if (_worksheets.TryGetValue(sheetName.UnescapeSheetName(), out XLWorksheet w))
             {
@@ -161,8 +161,13 @@ namespace ClosedXML.Excel
 
         public IXLWorksheet Add(DataTable dataTable, String sheetName)
         {
+            return Add(dataTable, sheetName, TableNameGenerator.GetNewTableName(_workbook));
+        }
+
+        public IXLWorksheet Add(DataTable dataTable, String sheetName, string tableName)
+        {
             var ws = Add(sheetName);
-            ws.Cell(1, 1).InsertTable(dataTable, sheetName);
+            ws.Cell(1, 1).InsertTable(dataTable, tableName);
             return ws;
         }
 

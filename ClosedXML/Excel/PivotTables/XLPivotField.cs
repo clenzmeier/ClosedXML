@@ -1,20 +1,22 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 
 namespace ClosedXML.Excel
 {
     [DebuggerDisplay("{SourceName}")]
     internal class XLPivotField : IXLPivotField
     {
-        private readonly IXLPivotTable _pivotTable;
-        public XLPivotField(IXLPivotTable pivotTable, string sourceName)
+        private readonly List<XLCellValue> _selectedValues = new();
+        private readonly XLPivotTable _pivotTable;
+
+        public XLPivotField(XLPivotTable pivotTable, string sourceName)
         {
-            this._pivotTable = pivotTable;
+            _pivotTable = pivotTable;
             SourceName = sourceName;
             Subtotals = new List<XLSubtotalFunction>();
-            SelectedValues = new List<Object>();
             SortType = XLPivotSortType.Default;
             SetExcelDefaults();
 
@@ -95,17 +97,17 @@ namespace ClosedXML.Excel
 
         public IXLPivotField SetSort(XLPivotSortType value) { SortType = value; return this; }
 
-        public IList<Object> SelectedValues { get; private set; }
+        public IList<XLCellValue> SelectedValues => _selectedValues;
 
-        public IXLPivotField AddSelectedValue(Object value)
+        public IXLPivotField AddSelectedValue(XLCellValue value)
         {
             SelectedValues.Add(value);
             return this;
         }
 
-        public IXLPivotField AddSelectedValues(IEnumerable<Object> values)
+        public IXLPivotField AddSelectedValues(IEnumerable<XLCellValue> values)
         {
-            ((List<Object>)SelectedValues).AddRange(values);
+            _selectedValues.AddRange(values);
             return this;
         }
 
@@ -130,6 +132,6 @@ namespace ClosedXML.Excel
 
         public Boolean IsInFilterList => _pivotTable.ReportFilters.Contains(this.SourceName);
 
-        public Int32 Offset => _pivotTable.SourceRangeFieldsAvailable.ToList().IndexOf(this.SourceName);
+        public Int32 Offset => _pivotTable.PivotCache.SourceRangeFields.IndexOf(this.SourceName);
     }
 }

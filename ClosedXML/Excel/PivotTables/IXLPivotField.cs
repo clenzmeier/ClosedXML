@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 
@@ -65,11 +67,11 @@ namespace ClosedXML.Excel
 
         IXLPivotField SetSort(XLPivotSortType value);
 
-        IList<Object> SelectedValues { get; }
+        IList<XLCellValue> SelectedValues { get; }
 
-        IXLPivotField AddSelectedValue(Object value);
+        IXLPivotField AddSelectedValue(XLCellValue value);
 
-        IXLPivotField AddSelectedValues(IEnumerable<Object> values);
+        IXLPivotField AddSelectedValues(IEnumerable<XLCellValue> values);
 
         IXLPivotFieldStyleFormats StyleFormats { get; }
 

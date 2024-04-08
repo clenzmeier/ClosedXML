@@ -1,4 +1,6 @@
-﻿// Keep this file CodeMaid organised and cleaned
+#nullable disable
+
+// Keep this file CodeMaid organised and cleaned
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -47,7 +49,7 @@ namespace ClosedXML.Excel.InsertData
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
 
-            if (data?.GetType().GetElementType() == typeof(String))
+            if (data.GetType().GetElementType() == typeof(String))
                 return new SimpleTypeReader(data);
 
             return new ArrayReader(data);

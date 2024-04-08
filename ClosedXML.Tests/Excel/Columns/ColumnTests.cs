@@ -76,7 +76,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", ws.Column(3).Cell(2).GetString());
+            Assert.AreEqual("X", ws.Column(3).Cell(2).GetText());
 
             Assert.AreEqual(ws.Style.Fill.BackgroundColor, columnIns.Cell(1).Style.Fill.BackgroundColor);
             Assert.AreEqual(ws.Style.Fill.BackgroundColor, columnIns.Cell(2).Style.Fill.BackgroundColor);
@@ -94,7 +94,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, column3.Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, column3.Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", column2.Cell(2).GetString());
+            Assert.AreEqual("X", column2.Cell(2).GetText());
         }
 
         [Test]
@@ -129,7 +129,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", ws.Column(3).Cell(2).GetString());
+            Assert.AreEqual("X", ws.Column(3).Cell(2).GetText());
 
             Assert.AreEqual(XLColor.Red, columnIns.Cell(1).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, columnIns.Cell(2).Style.Fill.BackgroundColor);
@@ -147,7 +147,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, column3.Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, column3.Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", column2.Cell(2).GetString());
+            Assert.AreEqual("X", column2.Cell(2).GetText());
         }
 
         [Test]
@@ -182,7 +182,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, ws.Column(4).Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", ws.Column(2).Cell(2).GetString());
+            Assert.AreEqual("X", ws.Column(2).Cell(2).GetText());
 
             Assert.AreEqual(XLColor.Yellow, columnIns.Cell(1).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Green, columnIns.Cell(2).Style.Fill.BackgroundColor);
@@ -200,7 +200,7 @@ namespace ClosedXML.Tests.Excel
             Assert.AreEqual(XLColor.Red, column3.Cell(2).Style.Fill.BackgroundColor);
             Assert.AreEqual(XLColor.Red, column3.Cell(3).Style.Fill.BackgroundColor);
 
-            Assert.AreEqual("X", column2.Cell(2).GetString());
+            Assert.AreEqual("X", column2.Cell(2).GetText());
         }
 
         [Test]
@@ -246,6 +246,46 @@ namespace ClosedXML.Tests.Excel
             var column = new XLColumn(ws, -1);
 
             Assert.IsFalse(column.RangeAddress.IsValid);
+        }
+
+        [Test]
+        public void AssignWorksheetColumnWidthWhenAllColumnsChanged()
+        {
+            var ws = new XLWorkbook().AddWorksheet();
+            var columns = ws.Columns();
+
+            columns.Width = 100;
+
+            Assert.AreEqual(100, ws.Column("G").Width, XLHelper.Epsilon);
+            Assert.AreEqual(100, ws.ColumnWidth, XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void PreserveWorksheetColumnWidthWhenNotAllColumnsChanged()
+        {
+            var ws = new XLWorkbook().AddWorksheet();
+            var defaultColumnWidth = ws.ColumnWidth;
+            var columns = ws.Columns(1, XLHelper.MaxColumnNumber);
+
+            columns.Width = 100;
+
+            Assert.AreEqual(100, ws.Column("G").Width, XLHelper.Epsilon);
+            Assert.AreEqual(defaultColumnWidth, ws.ColumnWidth, XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void PreserveWorksheetColumnWidthWhenUsedColumnsChanged()
+        {
+            var ws = new XLWorkbook().AddWorksheet();
+            ws.Cells("A1:E5").Value = "Not empty";
+            var defaultColumnWidth = ws.ColumnWidth;
+            var columns = ws.ColumnsUsed(XLCellsUsedOptions.Contents);
+
+            columns.Width = 100;
+
+            Assert.AreEqual(100, ws.Column("C").Width, XLHelper.Epsilon);
+            Assert.AreEqual(defaultColumnWidth, ws.Column("G").Width, XLHelper.Epsilon);
+            Assert.AreEqual(defaultColumnWidth, ws.ColumnWidth, XLHelper.Epsilon);
         }
     }
 }

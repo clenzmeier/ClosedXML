@@ -1,7 +1,9 @@
-using ClosedXML.Extensions;
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Extensions;
 
 namespace ClosedXML.Excel
 {

@@ -1,9 +1,12 @@
+#nullable disable
+
 // Keep this file CodeMaid organised and cleaned
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.IO;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Excel
 {
@@ -50,10 +53,6 @@ namespace ClosedXML.Excel
 
         Boolean FullPrecision { get; set; }
 
-        //Boolean IsPasswordProtected { get; }
-
-        //Boolean IsProtected { get; }
-
         Boolean LockStructure { get; set; }
 
         Boolean LockWindows { get; set; }
@@ -74,6 +73,12 @@ namespace ClosedXML.Excel
         ///   <para>All new worksheets will use these page options.</para>
         /// </summary>
         IXLPageSetup PageOptions { get; set; }
+
+        /// <summary>
+        ///   Gets all pivot caches in a workbook. A one cache can be
+        ///   used by multiple tables. Unused caches are not saved.
+        /// </summary>
+        IXLPivotCaches PivotCaches { get; }
 
         /// <summary>
         ///   Gets or sets the workbook's properties.
@@ -133,13 +138,35 @@ namespace ClosedXML.Excel
 
         IXLWorksheet AddWorksheet(String sheetName, Int32 position);
 
-        IXLWorksheet AddWorksheet(DataTable dataTable);
-
         void AddWorksheet(DataSet dataSet);
 
         void AddWorksheet(IXLWorksheet worksheet);
 
+        /// <summary>
+        /// Add a worksheet with a table at Cell(row:1, column:1). The dataTable's name is used for the
+        /// worksheet name. The name of a table will be generated as <em>Table{number suffix}</em>.
+        /// </summary>
+        /// <param name="dataTable">Datatable to insert</param>
+        /// <returns>Inserted Worksheet</returns>
+        IXLWorksheet AddWorksheet(DataTable dataTable);
+
+        /// <summary>
+        /// Add a worksheet with a table at Cell(row:1, column:1). The sheetName provided is used for the
+        /// worksheet name. The name of a table will be generated as <em>Table{number suffix}</em>.
+        /// </summary>
+        /// <param name="dataTable">dataTable to insert as Excel Table</param>
+        /// <param name="sheetName">Worksheet and Excel Table name</param>
+        /// <returns>Inserted Worksheet</returns>
         IXLWorksheet AddWorksheet(DataTable dataTable, String sheetName);
+
+        /// <summary>
+        /// Add a worksheet with a table at Cell(row:1, column:1).
+        /// </summary>
+        /// <param name="dataTable">dataTable to insert as Excel Table</param>
+        /// <param name="sheetName">Worksheet name</param>
+        /// <param name="tableName">Excel Table name</param>
+        /// <returns>Inserted Worksheet</returns>
+        IXLWorksheet AddWorksheet(DataTable dataTable, String sheetName, String tableName);
 
         IXLCell Cell(String namedCell);
 
@@ -147,7 +174,14 @@ namespace ClosedXML.Excel
 
         IXLCustomProperty CustomProperty(String name);
 
-        Object Evaluate(String expression);
+        /// <summary>
+        /// Evaluate a formula expression.
+        /// </summary>
+        /// <param name="expression">Formula expression to evaluate.</param>
+        /// <exception cref="MissingContextException">
+        /// If the expression contains a function that requires a context (e.g. current cell or worksheet).
+        /// </exception>
+        XLCellValue Evaluate(String expression);
 
         IXLCells FindCells(Func<IXLCell, Boolean> predicate);
 
@@ -156,15 +190,6 @@ namespace ClosedXML.Excel
         IXLRows FindRows(Func<IXLRow, Boolean> predicate);
 
         IXLNamedRange NamedRange(String rangeName);
-
-        [Obsolete("Use Protect(String password, Algorithm algorithm, TElement allowedElements)")]
-        IXLWorkbookProtection Protect(Boolean lockStructure, Boolean lockWindows, String password);
-
-        [Obsolete("Use Protect(String password, Algorithm algorithm, TElement allowedElements)")]
-        IXLWorkbookProtection Protect(Boolean lockStructure);
-
-        [Obsolete("Use Protect(String password, Algorithm algorithm, TElement allowedElements)")]
-        IXLWorkbookProtection Protect(Boolean lockStructure, Boolean lockWindows);
 
         IXLRange Range(String range);
 
@@ -219,7 +244,6 @@ namespace ClosedXML.Excel
         /// <param name="searchText">The search text.</param>
         /// <param name="compareOptions">The compare options.</param>
         /// <param name="searchFormulae">if set to <c>true</c> search formulae instead of cell values.</param>
-        /// <returns></returns>
         IEnumerable<IXLCell> Search(String searchText, CompareOptions compareOptions = CompareOptions.Ordinal, Boolean searchFormulae = false);
 
         XLWorkbook SetLockStructure(Boolean value);

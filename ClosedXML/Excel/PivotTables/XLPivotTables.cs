@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,50 +8,53 @@ namespace ClosedXML.Excel
 {
     internal class XLPivotTables : IXLPivotTables
     {
-        private readonly Dictionary<String, XLPivotTable> _pivotTables = new Dictionary<string, XLPivotTable>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<String, XLPivotTable> _pivotTables = new(StringComparer.OrdinalIgnoreCase);
 
-        public XLPivotTables(IXLWorksheet worksheet)
+        public XLPivotTables(XLWorksheet worksheet)
         {
-            this.Worksheet = worksheet ?? throw new ArgumentNullException(nameof(worksheet));
+            Worksheet = worksheet ?? throw new ArgumentNullException(nameof(worksheet));
         }
 
-        internal void Add(String name, IXLPivotTable pivotTable)
+        internal XLWorksheet Worksheet { get; }
+
+        public IXLPivotTable Add(string name, IXLCell targetCell, IXLPivotCache pivotCache)
         {
-            _pivotTables.Add(name, (XLPivotTable)pivotTable);
+            if (!pivotCache.FieldNames.Any())
+                pivotCache.Refresh();
+
+            var pivotTable = new XLPivotTable(Worksheet)
+            {
+                Name = name,
+                TargetCell = targetCell,
+                PivotCache = (XLPivotCache)pivotCache
+            };
+
+            _pivotTables.Add(name, pivotTable);
+            return pivotTable;
         }
 
         public IXLPivotTable Add(string name, IXLCell targetCell, IXLRange range)
         {
-            var pivotTable = new XLPivotTable(this.Worksheet)
+            var pivotCaches = Worksheet.Workbook.PivotCachesInternal;
+            var existingPivotCache = pivotCaches.GetAll(range).FirstOrDefault(s => s.PivotSourceReference.SourceTable is null);
+            if (existingPivotCache is null)
             {
-                Name = name,
-                TargetCell = targetCell,
-                SourceRange = range
-            };
-            _pivotTables.Add(name, pivotTable);
-            return pivotTable;
+                existingPivotCache = pivotCaches.Add(range);
+            }
+
+            return Add(name, targetCell, existingPivotCache);
         }
 
         public IXLPivotTable Add(string name, IXLCell targetCell, IXLTable table)
         {
-            var pivotTable = new XLPivotTable(this.Worksheet)
+            var pivotCaches = Worksheet.Workbook.PivotCachesInternal;
+            var existingPivotCache = pivotCaches.GetAll(table).FirstOrDefault(s => s.PivotSourceReference.SourceTable is not null);
+            if (existingPivotCache is null)
             {
-                Name = name,
-                TargetCell = targetCell,
-                SourceTable = table
-            };
-            _pivotTables.Add(name, pivotTable);
-            return pivotTable;
-        }
+                existingPivotCache = pivotCaches.Add(table);
+            }
 
-        public IXLPivotTable AddNew(string name, IXLCell targetCell, IXLRange range)
-        {
-            return Add(name, targetCell, range);
-        }
-
-        public IXLPivotTable AddNew(string name, IXLCell targetCell, IXLTable table)
-        {
-            return Add(name, targetCell, table);
+            return Add(name, targetCell, existingPivotCache);
         }
 
         public Boolean Contains(String name)
@@ -67,6 +72,11 @@ namespace ClosedXML.Excel
             _pivotTables.Clear();
         }
 
+        IXLPivotTable IXLPivotTables.PivotTable(String name)
+        {
+            return PivotTable(name);
+        }
+
         public IEnumerator<IXLPivotTable> GetEnumerator()
         {
             return _pivotTables.Values.Cast<IXLPivotTable>().GetEnumerator();
@@ -77,16 +87,15 @@ namespace ClosedXML.Excel
             return GetEnumerator();
         }
 
-        public XLPivotTable PivotTable(String name)
+        internal void Add(String name, IXLPivotTable pivotTable)
+        {
+            _pivotTables.Add(name, (XLPivotTable)pivotTable);
+        }
+
+        /// <inheritdoc cref="IXLPivotTables.PivotTable"/>
+        internal XLPivotTable PivotTable(String name)
         {
             return _pivotTables[name];
         }
-
-        IXLPivotTable IXLPivotTables.PivotTable(String name)
-        {
-            return PivotTable(name);
-        }
-
-        public IXLWorksheet Worksheet { get; private set; }
     }
 }

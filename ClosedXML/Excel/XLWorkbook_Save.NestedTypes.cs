@@ -1,3 +1,6 @@
+#nullable disable
+
+using DocumentFormat.OpenXml.Packaging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,23 +16,35 @@ namespace ClosedXML.Excel
             public SaveContext()
             {
                 DifferentialFormats = new Dictionary<XLStyleValue, int>();
-                PivotTables = new Dictionary<Guid, PivotTableInfo>();
+                PivotSources = new Dictionary<Guid, PivotSourceInfo>();
                 RelIdGenerator = new RelIdGenerator();
                 SharedFonts = new Dictionary<XLFontValue, FontInfo>();
                 SharedNumberFormats = new Dictionary<int, NumberFormatInfo>();
                 SharedStyles = new Dictionary<XLStyleValue, StyleInfo>();
                 TableId = 0;
                 TableNames = new HashSet<String>();
+                PivotSourceCacheId = 0;
             }
 
             public Dictionary<XLStyleValue, Int32> DifferentialFormats { get; private set; }
-            public IDictionary<Guid, PivotTableInfo> PivotTables { get; private set; }
             public RelIdGenerator RelIdGenerator { get; private set; }
             public Dictionary<XLFontValue, FontInfo> SharedFonts { get; private set; }
             public Dictionary<Int32, NumberFormatInfo> SharedNumberFormats { get; private set; }
             public Dictionary<XLStyleValue, StyleInfo> SharedStyles { get; private set; }
             public uint TableId { get; set; }
             public HashSet<string> TableNames { get; private set; }
+
+            /// <summary>
+            /// A free id that can be used by the workbook to reference to a pivot cache.
+            /// The <c>PivotCaches</c> element in a workbook connects the parts with pivot
+            /// cache parts.
+            /// </summary>
+            public uint PivotSourceCacheId { get; set; }
+
+            /// <summary>
+            /// A dictionary of extra info for pivot during saving. The key is <see cref="XLPivotCache.Guid"/>.
+            /// </summary>
+            public IDictionary<Guid, PivotSourceInfo> PivotSources { get; }
         }
 
         #endregion Nested type: SaveContext
@@ -47,38 +62,62 @@ namespace ClosedXML.Excel
 
         internal sealed class RelIdGenerator
         {
-            private readonly Dictionary<RelType, HashSet<String>> _relIds = new Dictionary<RelType, HashSet<String>>();
+            private readonly Dictionary<RelType, HashSet<String>> _relIds = new();
 
             public void AddValues(IEnumerable<String> values, RelType relType)
             {
-                if (!_relIds.TryGetValue(relType, out HashSet<String> existingValues))
+                if (!_relIds.TryGetValue(relType, out var set))
                 {
-                    existingValues = new HashSet<String>();
-                    _relIds.Add(relType, existingValues);
+                    set = new HashSet<string>();
+                    _relIds.Add(relType, set);
                 }
 
-                values.ForEach(v => existingValues.Add(v));
+                set.UnionWith(values);
             }
 
-            public String GetNext()
+            /// <summary>
+            /// Add all existing rel ids present on the parts or workbook to the generator, so they are not duplicated again.
+            /// </summary>
+            public void AddExistingValues(WorkbookPart workbookPart, XLWorkbook xlWorkbook)
             {
-                return GetNext(RelType.Workbook);
+                AddValues(workbookPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                AddValues(xlWorkbook.WorksheetsInternal.Cast<XLWorksheet>().Where(ws => !String.IsNullOrWhiteSpace(ws.RelId)).Select(ws => ws.RelId), RelType.Workbook);
+                AddValues(xlWorkbook.WorksheetsInternal.Cast<XLWorksheet>().Where(ws => !String.IsNullOrWhiteSpace(ws.LegacyDrawingId)).Select(ws => ws.LegacyDrawingId), RelType.Workbook);
+                AddValues(xlWorkbook.WorksheetsInternal
+                    .Cast<XLWorksheet>()
+                    .SelectMany(ws => ws.Tables.Cast<XLTable>())
+                    .Where(t => !String.IsNullOrWhiteSpace(t.RelId))
+                    .Select(t => t.RelId), RelType.Workbook);
+
+                foreach (var xlWorksheet in xlWorkbook.WorksheetsInternal.Cast<XLWorksheet>())
+                {
+                    // if the worksheet is a new one, it doesn't have RelId yet.
+                    if (string.IsNullOrEmpty(xlWorksheet.RelId) || !workbookPart.TryGetPartById(xlWorksheet.RelId, out var part))
+                        continue;
+
+                    var worksheetPart = (WorksheetPart)part;
+                    AddValues(worksheetPart.HyperlinkRelationships.Select(hr => hr.Id), RelType.Workbook);
+                    AddValues(worksheetPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                    if (worksheetPart.DrawingsPart != null)
+                        AddValues(worksheetPart.DrawingsPart.Parts.Select(p => p.RelationshipId), RelType.Workbook);
+                }
             }
 
             public String GetNext(RelType relType)
             {
-                if (!_relIds.TryGetValue(relType, out HashSet<String> existingValues))
+                if (!_relIds.TryGetValue(relType, out var set))
                 {
-                    existingValues = new HashSet<String>();
-                    _relIds.Add(relType, existingValues);
+                    set = new HashSet<String>();
+                    _relIds.Add(relType, set);
                 }
 
-                Int32 id = existingValues.Count + 1;
+                var id = set.Count + 1;
                 while (true)
                 {
-                    String relId = String.Concat("rId", id);
-                    if (existingValues.Add(relId))
+                    var relId = String.Concat("rId", id);
+                    if (!set.Contains(relId))
                     {
+                        set.Add(relId);
                         return relId;
                     }
                     id++;
@@ -152,16 +191,15 @@ namespace ClosedXML.Excel
 
         internal struct PivotTableFieldInfo
         {
-            public XLDataType DataType;
             public Boolean MixedDataType;
-            public IEnumerable<Object> DistinctValues;
+            public IReadOnlyList<XLCellValue> DistinctValues;
             public Boolean IsTotallyBlankField;
         }
 
-        internal struct PivotTableInfo
+        internal struct PivotSourceInfo
         {
-            public IDictionary<String, PivotTableFieldInfo> Fields;
             public Guid Guid;
+            public IDictionary<String, PivotTableFieldInfo> Fields;
         }
 
         #endregion Nested type: Pivot tables

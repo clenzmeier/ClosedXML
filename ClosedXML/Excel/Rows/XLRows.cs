@@ -9,13 +9,12 @@ namespace ClosedXML.Excel
     internal class XLRows : XLStylizedBase, IXLRows, IXLStylized
     {
         private readonly List<XLRow> _rowsCollection = new List<XLRow>();
-        private readonly XLWorksheet _worksheet;
+        private readonly XLWorksheet? _worksheet;
 
         private bool IsMaterialized => _lazyEnumerable == null;
 
-        private IEnumerable<XLRow> _lazyEnumerable;
+        private IEnumerable<XLRow>? _lazyEnumerable;
         private IEnumerable<XLRow> Rows => _lazyEnumerable ?? _rowsCollection.AsEnumerable();
-
 
         /// <summary>
         /// Create a new instance of <see cref="XLRows"/>.
@@ -24,7 +23,7 @@ namespace ClosedXML.Excel
         /// all rows on a worksheet so changing its height will affect all rows.</param>
         /// <param name="defaultStyle">Default style to use when initializing child entries.</param>
         /// <param name="lazyEnumerable">A predefined enumerator of <see cref="XLRow"/> to support lazy initialization.</param>
-        public XLRows(XLWorksheet worksheet, XLStyleValue defaultStyle = null, IEnumerable<XLRow> lazyEnumerable = null)
+        public XLRows(XLWorksheet? worksheet, XLStyleValue? defaultStyle = null, IEnumerable<XLRow>? lazyEnumerable = null)
             : base(defaultStyle)
         {
             _worksheet = worksheet;
@@ -185,14 +184,6 @@ namespace ClosedXML.Excel
             return cells;
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLCells CellsUsed(Boolean includeFormats)
-        {
-            return CellsUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
-        }
-
         public IXLCells CellsUsed(XLCellsUsedOptions options)
         {
             var cells = new XLCells(true, options);
@@ -208,15 +199,10 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        public IXLRows SetDataType(XLDataType dataType)
-        {
-            Rows.ForEach(c => c.DataType = dataType);
-            return this;
-        }
-
         #endregion IXLRows Members
 
         #region IXLStylized Members
+
         protected override IEnumerable<XLStylizedBase> Children
         {
             get
@@ -247,7 +233,7 @@ namespace ClosedXML.Excel
                 }
             }
         }
-        
+
         public override IXLRanges RangesUsed
         {
             get

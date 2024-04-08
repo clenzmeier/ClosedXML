@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
+using ClosedXML.Utils;
 using NUnit.Framework;
 using System;
 using System.Drawing;
@@ -13,28 +14,6 @@ namespace ClosedXML.Tests
     [TestFixture]
     public class PictureTests
     {
-        [Test]
-        public void CanAddPictureFromBitmap()
-        {
-            using (var wb = new XLWorkbook())
-            {
-                var ws = wb.AddWorksheet("Sheet1");
-
-                using (var resourceStream = Assembly.GetAssembly(typeof(ClosedXML.Examples.BasicTable)).GetManifestResourceStream("ClosedXML.Examples.Resources.SampleImage.jpg"))
-                using (var bitmap = Bitmap.FromStream(resourceStream) as Bitmap)
-                {
-                    var picture = ws.AddPicture(bitmap, "MyPicture")
-                        .WithPlacement(XLPicturePlacement.FreeFloating)
-                        .MoveTo(50, 50)
-                        .WithSize(200, 200);
-
-                    Assert.AreEqual(XLPictureFormat.Jpeg, picture.Format);
-                    Assert.AreEqual(200, picture.Width);
-                    Assert.AreEqual(200, picture.Height);
-                }
-            }
-        }
-
         [Test]
         public void CanAddPictureFromStream()
         {
@@ -491,6 +470,16 @@ namespace ClosedXML.Tests
             ws2 = wb2.Worksheet("Sheet2");
             img2 = ws2.Pictures.First();
             Assert.AreEqual(XLPictureFormat.Emf, img2.Format);
+        }
+
+        [Test]
+        public void KeepOriginalDrawingShapesZOrder()
+        {
+            // File contains shapes and a picture in a mixed order.
+            using var stream = TestHelper.GetStreamFromResource(@"Other.Pictures.ImageShapeZOrder-Input.xlsx");
+            TestHelper.CreateAndCompare(
+                () => new XLWorkbook(stream),
+                @"Other\Pictures\ImageShapeZOrder-Output.xlsx");
         }
     }
 }

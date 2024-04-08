@@ -1,4 +1,6 @@
-﻿using System;
+#nullable disable
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -15,7 +17,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Read-only style property.
         /// </summary>
-        internal XLStyleValue StyleValue { get; private protected set; }
+        internal virtual XLStyleValue StyleValue { get; private protected set; }
         XLStyleValue IXLStylized.StyleValue
         {
             get { return StyleValue; }
@@ -54,9 +56,14 @@ namespace ClosedXML.Excel
 
         #endregion Properties
 
-        protected XLStylizedBase(XLStyleValue styleValue = null)
+        protected XLStylizedBase(XLStyleValue styleValue)
         {
             StyleValue = styleValue ?? XLWorkbook.DefaultStyleValue;
+        }
+
+        protected XLStylizedBase()
+        {
+            // Ctor only for XLCell that stores `StyleValue` in a slice. 
         }
 
         #region Private methods
@@ -104,10 +111,21 @@ namespace ClosedXML.Excel
             }
         }
 
-        private IEnumerable<XLStylizedBase> GetChildrenRecursively(XLStylizedBase parent)
+        private static HashSet<XLStylizedBase> GetChildrenRecursively(XLStylizedBase parent)
         {
-            return new List<XLStylizedBase> { parent }
-                   .Union(parent.Children.Where(child => child != parent).SelectMany(child => GetChildrenRecursively(child)));
+            void Collect(XLStylizedBase root, HashSet<XLStylizedBase> collector)
+            {
+                collector.Add(root);
+                foreach (var child in root.Children)
+                {
+                    Collect(child, collector);
+                }
+            }
+
+            var results = new HashSet<XLStylizedBase>();
+            Collect(parent, results);
+
+            return results;
         }
 
         #endregion Private methods

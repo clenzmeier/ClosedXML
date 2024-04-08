@@ -1,3 +1,5 @@
+#nullable disable
+
 using System.Collections.Generic;
 
 namespace ClosedXML.Excel
@@ -19,11 +21,6 @@ namespace ClosedXML.Excel
         public void Add(XLHyperlink hyperlink)
         {
             _hyperlinks.Add(hyperlink.Cell.Address, hyperlink);
-        }
-
-        public void AddOrReplace(XLHyperlink hyperlink)
-        {
-            _hyperlinks[hyperlink.Cell.Address] = hyperlink;
         }
 
         public void Delete(XLHyperlink hyperlink)

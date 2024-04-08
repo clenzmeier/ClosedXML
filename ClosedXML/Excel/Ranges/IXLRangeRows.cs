@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 
@@ -21,13 +23,11 @@ namespace ClosedXML.Excel
         /// </summary>
         IXLCells CellsUsed();
 
+
         /// <summary>
         /// Returns the collection of cells that have a value.
         /// </summary>
-        /// <param name="includeFormats">if set to <c>true</c> will return all cells with a value or a style different than the default.</param>
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLCells CellsUsed(Boolean includeFormats);
-
+        /// <param name="options">The options to determine whether a cell is used.</param>
         IXLCells CellsUsed(XLCellsUsedOptions options);
 
         /// <summary>
@@ -36,8 +36,6 @@ namespace ClosedXML.Excel
         void Delete();
 
         IXLStyle Style { get; set; }
-
-        IXLRangeRows SetDataType(XLDataType dataType);
 
         /// <summary>
         /// Clears the contents of these rows.

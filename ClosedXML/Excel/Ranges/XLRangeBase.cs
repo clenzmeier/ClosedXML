@@ -1,5 +1,6 @@
+#nullable disable
+
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -38,7 +39,7 @@ namespace ClosedXML.Excel
 
         protected virtual void OnRangeAddressChanged(XLRangeAddress oldAddress, XLRangeAddress newAddress)
         {
-            Worksheet.RellocateRange(RangeType, oldAddress, newAddress);
+            Worksheet.RelocateRange(RangeType, oldAddress, newAddress);
         }
 
         #region Public properties
@@ -102,6 +103,30 @@ namespace ClosedXML.Excel
             }
         }
 
+        public String FormulaArrayA1
+        {
+            set
+            {
+                var range = XLSheetRange.FromRangeAddress(RangeAddress);
+                if (Worksheet.MergedRanges.Any(mr => mr.Intersects(this)))
+                    throw new InvalidOperationException("Can't create array function over a merged range.");
+
+                if (Worksheet.Tables.Any(t => t.Intersects(this)))
+                    throw new InvalidOperationException("Can't create array function over a table.");
+
+                if (Cells(false).Any<XLCell>(c => c.HasArrayFormula && !RangeAddress.ContainsWhole(c.FormulaReference)))
+                    throw new InvalidOperationException("Can't create array function that partially covers another array function.");
+
+                var arrayFormula = XLCellFormula.Array(value, range, false);
+                foreach (var cell in Cells(false))
+                    cell.Formula = arrayFormula;
+
+                // Formula is shared across all cells, so it's enough to invalidate master cell
+                var masterCell = FirstCell();
+                masterCell.InvalidateFormula();
+            }
+        }
+
         public String FormulaR1C1
         {
             set
@@ -132,14 +157,9 @@ namespace ClosedXML.Excel
             }
         }
 
-        public Object Value
+        public XLCellValue Value
         {
             set { Cells().ForEach(c => c.Value = value); }
-        }
-
-        public XLDataType DataType
-        {
-            set { Cells().ForEach(c => c.DataType = value); }
         }
 
         #endregion IXLRangeBase Members
@@ -179,6 +199,14 @@ namespace ClosedXML.Excel
 
         #region IXLRangeBase Members
 
+        IXLCells IXLRangeBase.Cells(String cells) => Cells(cells);
+
+        IXLCells IXLRangeBase.Cells(Boolean usedCellsOnly) => Cells(usedCellsOnly);
+
+        IXLCells IXLRangeBase.Cells(Boolean usedCellsOnly, XLCellsUsedOptions options) => Cells(usedCellsOnly, options);
+
+        IXLCells IXLRangeBase.CellsUsed() => CellsUsed();
+
         IXLCell IXLRangeBase.FirstCell()
         {
             return FirstCell();
@@ -189,18 +217,10 @@ namespace ClosedXML.Excel
             return LastCell();
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
         IXLCell IXLRangeBase.FirstCellUsed()
         {
-            return FirstCellUsed(false);
+            return FirstCellUsed(XLCellsUsedOptions.AllContents);
         }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLCell IXLRangeBase.FirstCellUsed(bool includeFormats)
-        {
-            return FirstCellUsed(includeFormats);
-        }
-
         IXLCell IXLRangeBase.FirstCellUsed(XLCellsUsedOptions options)
         {
             return FirstCellUsed(options, null);
@@ -211,29 +231,15 @@ namespace ClosedXML.Excel
             return FirstCellUsed(predicate);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLCell IXLRangeBase.FirstCellUsed(Boolean includeFormats, Func<IXLCell, Boolean> predicate)
-        {
-            return FirstCellUsed(includeFormats, predicate);
-        }
-
         IXLCell IXLRangeBase.FirstCellUsed(XLCellsUsedOptions options, Func<IXLCell, Boolean> predicate)
         {
             return FirstCellUsed(options, predicate);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
         IXLCell IXLRangeBase.LastCellUsed()
         {
-            return LastCellUsed(false);
+            return LastCellUsed(XLCellsUsedOptions.AllContents);
         }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLCell IXLRangeBase.LastCellUsed(bool includeFormats)
-        {
-            return LastCellUsed(includeFormats);
-        }
-
         IXLCell IXLRangeBase.LastCellUsed(XLCellsUsedOptions options)
         {
             return LastCellUsed(options, null);
@@ -242,12 +248,6 @@ namespace ClosedXML.Excel
         IXLCell IXLRangeBase.LastCellUsed(Func<IXLCell, Boolean> predicate)
         {
             return LastCellUsed(predicate);
-        }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLCell IXLRangeBase.LastCellUsed(Boolean includeFormats, Func<IXLCell, Boolean> predicate)
-        {
-            return LastCellUsed(includeFormats, predicate);
         }
 
         IXLCell IXLRangeBase.LastCellUsed(XLCellsUsedOptions options, Func<IXLCell, Boolean> predicate)
@@ -260,27 +260,18 @@ namespace ClosedXML.Excel
             return Cells(false);
         }
 
-        public virtual IXLCells Cells(Boolean usedCellsOnly)
+        public virtual XLCells Cells(Boolean usedCellsOnly)
         {
             return Cells(usedCellsOnly, XLCellsUsedOptions.AllContents);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLCells Cells(Boolean usedCellsOnly, Boolean includeFormats)
-        {
-            return Cells(usedCellsOnly, includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents
-            );
-        }
-
-        public IXLCells Cells(Boolean usedCellsOnly, XLCellsUsedOptions options)
+        public XLCells Cells(Boolean usedCellsOnly, XLCellsUsedOptions options)
         {
             var cells = new XLCells(usedCellsOnly, options) { _rangeAddress };
             return cells;
         }
 
-        public virtual IXLCells Cells(String cells)
+        public virtual XLCells Cells(String cells)
         {
             return Ranges(cells).Cells();
         }
@@ -291,7 +282,7 @@ namespace ClosedXML.Excel
             return cells;
         }
 
-        public IXLCells CellsUsed()
+        public XLCells CellsUsed()
         {
             return Cells(true);
         }
@@ -299,7 +290,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Return the collection of cell values not initializing empty cells.
         /// </summary>
-        public IEnumerable CellValues()
+        public IEnumerable<XLCellValue> CellValues()
         {
             XLAddress firstAddress = _rangeAddress.FirstAddress;
             XLAddress lastAddress = _rangeAddress.LastAddress;
@@ -338,7 +329,7 @@ namespace ClosedXML.Excel
                 var firstCellStyle = firstCell.Style;
                 var defaultStyleKey = XLStyle.Default.Key;
                 var cellsUsed =
-                    CellsUsed(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => c != firstCell).ToList();
+                    CellsUsed(XLCellsUsedOptions.All & ~XLCellsUsedOptions.MergedRanges, c => !c.Equals(firstCell)).ToList();
                 cellsUsed.ForEach(c => c.Clear(XLClearOptions.All
                                                & ~XLClearOptions.MergedRanges
                                                & ~XLClearOptions.NormalFormats));
@@ -423,14 +414,7 @@ namespace ClosedXML.Excel
 
             if (clearOptions == XLClearOptions.All)
             {
-                var firstAddress = _rangeAddress.FirstAddress;
-                var lastAddress = _rangeAddress.LastAddress;
-                Worksheet.Internals.CellsCollection.RemoveAll(
-                    firstAddress.RowNumber,
-                    firstAddress.ColumnNumber,
-                    lastAddress.RowNumber,
-                    lastAddress.ColumnNumber
-                );
+                Worksheet.Internals.CellsCollection.Clear(XLSheetRange.FromRangeAddress(RangeAddress));
             }
             return this;
         }
@@ -594,7 +578,7 @@ namespace ClosedXML.Excel
             return AsRange();
         }
 
-        public IXLRangeBase SetValue<T>(T value)
+        public IXLRangeBase SetValue(XLCellValue value)
         {
             Cells().ForEach(c => c.SetValue(value));
             return this;
@@ -607,20 +591,19 @@ namespace ClosedXML.Excel
 
         public virtual Boolean IsEmpty()
         {
-            return !CellsUsed().Any() || CellsUsed().Any(c => c.IsEmpty());
-        }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public virtual Boolean IsEmpty(Boolean includeFormats)
-        {
-            return IsEmpty(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
+            return !CellsUsed().Any<XLCell>() || CellsUsed().Any<XLCell>(c => c.IsEmpty());
         }
 
         public virtual Boolean IsEmpty(XLCellsUsedOptions options)
         {
-            return CellsUsed(options).Cast<XLCell>().All(c => c.IsEmpty(options));
+            foreach (var cell in CellsUsed(options))
+            {
+                if (!cell.IsEmpty(options))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         public virtual Boolean IsEntireRow()
@@ -650,9 +633,9 @@ namespace ClosedXML.Excel
                     if (searchFormulae)
                         return c.HasFormula
                                && culture.CompareInfo.IndexOf(c.FormulaA1, searchText, compareOptions) >= 0
-                               || culture.CompareInfo.IndexOf(c.Value.ToString(), searchText, compareOptions) >= 0;
+                               || culture.CompareInfo.IndexOf(c.Value.ToString(CultureInfo.CurrentCulture), searchText, compareOptions) >= 0;
                     else
-                        return culture.CompareInfo.IndexOf(c.GetFormattedString(), searchText, compareOptions) >= 0;
+                        return culture.CompareInfo.IndexOf(c.Value.ToString(CultureInfo.CurrentCulture), searchText, compareOptions) >= 0;
                 }
                 catch
                 {
@@ -676,24 +659,9 @@ namespace ClosedXML.Excel
             return FirstCellUsed(XLCellsUsedOptions.AllContents, predicate: null);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        internal XLCell FirstCellUsed(Boolean includeFormats)
-        {
-            return FirstCellUsed(includeFormats, null);
-        }
-
         internal XLCell FirstCellUsed(Func<IXLCell, Boolean> predicate)
         {
             return FirstCellUsed(XLCellsUsedOptions.AllContents, predicate);
-        }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        internal XLCell FirstCellUsed(Boolean includeFormats, Func<IXLCell, Boolean> predicate)
-        {
-            return FirstCellUsed(includeFormats
-                    ? XLCellsUsedOptions.All
-                    : XLCellsUsedOptions.AllContents,
-                predicate);
         }
 
         internal XLCell FirstCellUsed(XLCellsUsedOptions options, Func<IXLCell, Boolean> predicate = null)
@@ -721,24 +689,9 @@ namespace ClosedXML.Excel
             return LastCellUsed(XLCellsUsedOptions.AllContents, predicate: null);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        internal XLCell LastCellUsed(Boolean includeFormats)
-        {
-            return LastCellUsed(includeFormats, null);
-        }
-
         internal XLCell LastCellUsed(Func<IXLCell, Boolean> predicate)
         {
             return LastCellUsed(XLCellsUsedOptions.AllContents, predicate);
-        }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        internal XLCell LastCellUsed(Boolean includeFormats, Func<IXLCell, Boolean> predicate)
-        {
-            return LastCellUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents,
-                predicate);
         }
 
         internal XLCell LastCellUsed(XLCellsUsedOptions options, Func<IXLCell, Boolean> predicate = null)
@@ -809,35 +762,8 @@ namespace ClosedXML.Excel
                 );
             }
 
-            var cell = Worksheet.Internals.CellsCollection.GetCell(absRow,
-                                                                   absColumn);
-
-            if (cell != null)
-                return cell;
-
-            var styleValue = this.StyleValue;
-
-            if (styleValue == Worksheet.StyleValue)
-            {
-                if (Worksheet.Internals.RowsCollection.TryGetValue(absRow, out XLRow row)
-                    && row.StyleValue != Worksheet.StyleValue)
-                    styleValue = row.StyleValue;
-                else if (Worksheet.Internals.ColumnsCollection.TryGetValue(absColumn, out XLColumn column)
-                    && column.StyleValue != Worksheet.StyleValue)
-                    styleValue = column.StyleValue;
-            }
-            var absoluteAddress = new XLAddress(this.Worksheet,
-                                 absRow,
-                                 absColumn,
-                                 cellAddressInRange.FixedRow,
-                                 cellAddressInRange.FixedColumn);
-
-            // If the default style for this range base is empty, but the worksheet
-            // has a default style, use the worksheet's default style
-            XLCell newCell = new XLCell(Worksheet, absoluteAddress, styleValue);
-
-            Worksheet.Internals.CellsCollection.Add(absRow, absColumn, newCell);
-            return newCell;
+            var cell = Worksheet.Internals.CellsCollection.GetCell(new XLSheetPoint(absRow, absColumn));
+            return cell;
         }
 
         public Int32 RowCount()
@@ -1010,7 +936,7 @@ namespace ClosedXML.Excel
             return GetRange(newFirstCellAddress, newLastCellAddress);
         }
 
-        public virtual IXLRanges Ranges(String ranges)
+        public virtual XLRanges Ranges(String ranges)
         {
             var retVal = new XLRanges();
             var rangePairs = ranges.Split(',');
@@ -1050,14 +976,6 @@ namespace ClosedXML.Excel
             return address;
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLCells CellsUsed(bool includeFormats)
-        {
-            return CellsUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
-        }
-
         public IXLCells CellsUsed(XLCellsUsedOptions options)
         {
             var cells = new XLCells(true, options) { _rangeAddress };
@@ -1068,15 +986,6 @@ namespace ClosedXML.Excel
         {
             var cells = new XLCells(true, XLCellsUsedOptions.AllContents, predicate) { _rangeAddress };
             return cells;
-        }
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLCells CellsUsed(Boolean includeFormats, Func<IXLCell, Boolean> predicate)
-        {
-            return CellsUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents,
-                predicate);
         }
 
         public IXLCells CellsUsed(XLCellsUsedOptions options, Func<IXLCell, Boolean> predicate)
@@ -1189,41 +1098,24 @@ namespace ClosedXML.Excel
 
             foreach (XLWorksheet ws in Worksheet.Workbook.WorksheetsInternal)
             {
-                foreach (XLCell cell in ws.Internals.CellsCollection.GetCells(c => !String.IsNullOrWhiteSpace(c.FormulaA1)))
+                foreach (XLCell cell in ws.Internals.CellsCollection.GetCells(c => c.Formula is not null))
                     cell.ShiftFormulaColumns(AsRange(), numberOfColumns);
             }
 
-            var cellsToInsert = new Dictionary<IXLAddress, XLCell>();
-            var cellsToDelete = new List<IXLAddress>();
-            var firstAddress = _rangeAddress.FirstAddress;
-            var lastAddress = _rangeAddress.LastAddress;
-            int firstColumn = firstAddress.ColumnNumber;
-            int firstRow = firstAddress.RowNumber;
-            int lastRow = firstAddress.RowNumber + RowCount() - 1;
+            Worksheet.SparklineGroupsInternal.ShiftColumns(XLSheetRange.FromRangeAddress(RangeAddress), numberOfColumns);
 
+            // Inserting and shifting of whole columns is rather inconsistent across the codebase. In some places, the columns collection
+            // is shifted before this method is called and thus the we can't shift column properties again. In others, the code relies on
+            // shifting in this method.
             if (!onlyUsedCells)
             {
                 int lastColumn = Worksheet.Internals.CellsCollection.MaxColumnUsed;
                 if (lastColumn > 0)
                 {
+                    int firstColumn = RangeAddress.FirstAddress.ColumnNumber;
                     for (int co = lastColumn; co >= firstColumn; co--)
                     {
                         int newColumn = co + numberOfColumns;
-                        for (int ro = lastRow; ro >= firstRow; ro--)
-                        {
-                            var oldCell = Worksheet.Internals.CellsCollection.GetCell(ro, co);
-                            if (oldCell == null)
-                                continue;
-
-                            var oldKey = new XLAddress(Worksheet, ro, co, false, false);
-                            var newKey = new XLAddress(Worksheet, ro, newColumn, false, false);
-
-                            oldCell.Address = newKey;
-                            if (newKey.IsValid)
-                                cellsToInsert.Add(newKey, oldCell);
-                            cellsToDelete.Add(oldKey);
-                        }
-
                         if (this.IsEntireColumn())
                         {
                             Worksheet.Column(newColumn).Width = Worksheet.Column(co).Width;
@@ -1231,27 +1123,15 @@ namespace ClosedXML.Excel
                     }
                 }
             }
-            else
-            {
-                foreach (
-                    XLCell c in
-                        Worksheet.Internals.CellsCollection.GetCells(firstRow, firstColumn, lastRow,
-                                                                     Worksheet.Internals.CellsCollection.MaxColumnUsed))
-                {
-                    int newColumn = c.Address.ColumnNumber + numberOfColumns;
-                    var newKey = new XLAddress(Worksheet, c.Address.RowNumber, newColumn, false, false);
 
-                    cellsToDelete.Add(c.Address);
-                    c.Address = newKey;
-                    if (newKey.IsValid)
-                        cellsToInsert.Add(newKey, c);
-                }
-            }
+            var insertedRange = new XLSheetRange(
+                XLSheetPoint.FromAddress(RangeAddress.FirstAddress),
+                new XLSheetPoint(RangeAddress.LastAddress.RowNumber, RangeAddress.FirstAddress.ColumnNumber + numberOfColumns - 1));
 
-            cellsToDelete.ForEach(c => Worksheet.Internals.CellsCollection.Remove(c.RowNumber, c.ColumnNumber));
-            cellsToInsert.ForEach(
-                c => Worksheet.Internals.CellsCollection.Add(c.Key.RowNumber, c.Key.ColumnNumber, c.Value));
+            Worksheet.Internals.CellsCollection.InsertAreaAndShiftRight(insertedRange);
 
+            var firstAddress = _rangeAddress.FirstAddress;
+            var lastAddress = _rangeAddress.LastAddress;
             Int32 firstRowReturn = firstAddress.RowNumber;
             Int32 lastRowReturn = lastAddress.RowNumber;
             Int32 firstColumnReturn = firstAddress.ColumnNumber;
@@ -1414,43 +1294,21 @@ namespace ClosedXML.Excel
             var asRange = AsRange();
             foreach (XLWorksheet ws in Worksheet.Workbook.WorksheetsInternal)
             {
-                foreach (XLCell cell in ws.Internals.CellsCollection.GetCells(c => !String.IsNullOrWhiteSpace(c.FormulaA1)))
+                foreach (XLCell cell in ws.Internals.CellsCollection.GetCells(c => c.Formula is not null))
                     cell.ShiftFormulaRows(asRange, numberOfRows);
             }
 
-            var cellsToInsert = new Dictionary<IXLAddress, XLCell>();
-            var cellsToDelete = new List<IXLAddress>();
-            var firstAddress = _rangeAddress.FirstAddress;
-            var lastAddress = _rangeAddress.LastAddress;
-            int firstRow = firstAddress.RowNumber;
-            int firstColumn = firstAddress.ColumnNumber;
-            int lastColumn = Math.Min(
-                firstAddress.ColumnNumber + ColumnCount() - 1,
-                Worksheet.Internals.CellsCollection.MaxColumnUsed);
+            Worksheet.SparklineGroupsInternal.ShiftRows(XLSheetRange.FromRangeAddress(RangeAddress), numberOfRows);
 
             if (!onlyUsedCells)
             {
                 int lastRow = Worksheet.Internals.CellsCollection.MaxRowUsed;
                 if (lastRow > 0)
                 {
-                    for (int ro = lastRow; ro >= firstRow; ro--)
+                    int firstRow = RangeAddress.FirstAddress.RowNumber;
+                    for (var ro = lastRow; ro >= firstRow; ro--)
                     {
-                        int newRow = ro + numberOfRows;
-
-                        for (int co = lastColumn; co >= firstColumn; co--)
-                        {
-                            var oldCell = Worksheet.Internals.CellsCollection.GetCell(ro, co);
-                            if (oldCell == null)
-                                continue;
-
-                            var oldKey = new XLAddress(Worksheet, ro, co, false, false);
-                            var newKey = new XLAddress(Worksheet, newRow, co, false, false);
-
-                            oldCell.Address = newKey;
-                            if (newKey.IsValid)
-                                cellsToInsert.Add(newKey, oldCell);
-                            cellsToDelete.Add(oldKey);
-                        }
+                        var newRow = ro + numberOfRows;
                         if (this.IsEntireRow())
                         {
                             Worksheet.Row(newRow).Height = Worksheet.Row(ro).Height;
@@ -1458,26 +1316,14 @@ namespace ClosedXML.Excel
                     }
                 }
             }
-            else
-            {
-                foreach (
-                    XLCell c in
-                        Worksheet.Internals.CellsCollection.GetCells(firstRow, firstColumn,
-                                                                     Worksheet.Internals.CellsCollection.MaxRowUsed,
-                                                                     lastColumn))
-                {
-                    int newRow = c.Address.RowNumber + numberOfRows;
-                    var newKey = new XLAddress(Worksheet, newRow, c.Address.ColumnNumber, false, false);
-                    cellsToDelete.Add(c.Address);
-                    c.Address = newKey;
-                    if (newKey.IsValid)
-                        cellsToInsert.Add(newKey, c);
-                }
-            }
 
-            cellsToDelete.ForEach(c => Worksheet.Internals.CellsCollection.Remove(c.RowNumber, c.ColumnNumber));
-            cellsToInsert.ForEach(c => Worksheet.Internals.CellsCollection.Add(c.Key.RowNumber, c.Key.ColumnNumber, c.Value));
+            var insertedRange = new XLSheetRange(
+                XLSheetPoint.FromAddress(RangeAddress.FirstAddress),
+                new XLSheetPoint(RangeAddress.FirstAddress.RowNumber + numberOfRows - 1, RangeAddress.LastAddress.ColumnNumber));
+            Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange);
 
+            var firstAddress = RangeAddress.FirstAddress;
+            var lastAddress = RangeAddress.LastAddress;
             Int32 firstRowReturn = firstAddress.RowNumber;
             Int32 lastRowReturn = firstAddress.RowNumber + numberOfRows - 1;
             Int32 firstColumnReturn = firstAddress.ColumnNumber;
@@ -1591,68 +1437,23 @@ namespace ClosedXML.Excel
             }
 
             // Range to shift...
-            var cellsToInsert = new Dictionary<IXLAddress, XLCell>();
-            var cellsToDelete = new List<IXLAddress>();
-
             Int32 columnModifier = 0;
             Int32 rowModifier = 0;
-            IEnumerable<XLCell> cellsQuery;
+            var range = XLSheetRange.FromRangeAddress(RangeAddress);
             switch (shiftDeleteCells)
             {
                 case XLShiftDeletedCells.ShiftCellsLeft:
-                    cellsQuery = Worksheet.Internals.CellsCollection.GetCells(
-                        firstAddress.RowNumber,
-                        firstAddress.ColumnNumber,
-                        lastAddress.RowNumber,
-                        Worksheet.Internals.CellsCollection.MaxColumnUsed);
-
+                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftLeft(range);
+                    Worksheet.SparklineGroupsInternal.ShiftColumns(range, -numberOfColumns);
                     columnModifier = ColumnCount();
-
                     break;
 
                 case XLShiftDeletedCells.ShiftCellsUp:
-                    cellsQuery = Worksheet.Internals.CellsCollection.GetCells(
-                        firstAddress.RowNumber,
-                        firstAddress.ColumnNumber,
-                        Worksheet.Internals.CellsCollection.MaxRowUsed,
-                        lastAddress.ColumnNumber);
-
+                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range);
+                    Worksheet.SparklineGroupsInternal.ShiftRows(range, -numberOfRows);
                     rowModifier = RowCount();
-
-                    break;
-
-                default:
-                    cellsQuery = new XLCell[] { };
                     break;
             }
-
-            foreach (var c in cellsQuery)
-            {
-                // Schedule for removal from CellsCollection
-                cellsToDelete.Add(c.Address);
-
-                // Generate new cell to insert into CellsCollection
-                var newCellAddress = new XLAddress(Worksheet, c.Address.RowNumber - rowModifier,
-                                           c.Address.ColumnNumber - columnModifier,
-                                           fixedRow: false,
-                                           fixedColumn: false);
-
-                if (newCellAddress.IsValid)
-                {
-                    bool canInsert = shiftDeleteCells == XLShiftDeletedCells.ShiftCellsLeft
-                                         ? c.Address.ColumnNumber > lastAddress.ColumnNumber
-                                         : c.Address.RowNumber > lastAddress.RowNumber;
-
-                    c.Address = newCellAddress;
-
-                    if (canInsert)
-                        cellsToInsert.Add(newCellAddress, c);
-                }
-            }
-
-            cellsToDelete.ForEach(c => Worksheet.Internals.CellsCollection.Remove(c.RowNumber, c.ColumnNumber));
-            cellsToInsert.ForEach(
-                c => Worksheet.Internals.CellsCollection.Add(c.Key.RowNumber, c.Key.ColumnNumber, c.Value));
 
             var mergesToRemove = Worksheet.Internals.MergedRanges.Where(Contains).ToList();
             mergesToRemove.ForEach(r => Worksheet.Internals.MergedRanges.Remove(r));
@@ -1798,14 +1599,6 @@ namespace ClosedXML.Excel
             return RangeUsed(XLCellsUsedOptions.AllContents);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLRange RangeUsed(bool includeFormats)
-        {
-            return RangeUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
-        }
-
         public IXLRange RangeUsed(XLCellsUsedOptions options)
         {
             var firstCell = (this as IXLRangeBase).FirstCellUsed(options);
@@ -1817,12 +1610,12 @@ namespace ClosedXML.Excel
 
         public virtual void CopyTo(IXLRangeBase target)
         {
-            CopyTo(target.FirstCell());
+            CopyTo((XLCell)target.FirstCell());
         }
 
-        public virtual void CopyTo(IXLCell target)
+        internal void CopyTo(XLCell target)
         {
-            target.Value = this;
+            target.CopyFrom(this);
         }
 
         //public IXLChart CreateChart(Int32 firstRow, Int32 firstColumn, Int32 lastRow, Int32 lastColumn)
@@ -1981,7 +1774,7 @@ namespace ClosedXML.Excel
             var range2Sp2 = new XLSheetPoint(row2InWs, lastColumn);
 
             Worksheet.Internals.CellsCollection.SwapRanges(new XLSheetRange(range1Sp1, range1Sp2),
-                                                           new XLSheetRange(range2Sp1, range2Sp2), Worksheet);
+                                                           new XLSheetRange(range2Sp1, range2Sp2));
         }
 
         private int SortRangeRows(int begPoint, int endPoint)
@@ -2051,7 +1844,7 @@ namespace ClosedXML.Excel
             var range2Sp2 = new XLSheetPoint(lastRow, col2InWs);
 
             Worksheet.Internals.CellsCollection.SwapRanges(new XLSheetRange(range1Sp1, range1Sp2),
-                                                           new XLSheetRange(range2Sp1, range2Sp2), Worksheet);
+                                                           new XLSheetRange(range2Sp1, range2Sp2));
         }
 
         private int SortRangeColumns(int begPoint, int endPoint)

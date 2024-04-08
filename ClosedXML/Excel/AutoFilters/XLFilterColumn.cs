@@ -77,10 +77,6 @@ namespace ClosedXML.Excel
             }
 
             _autoFilter.Column(_column).FilterType = XLFilterType.DateTimeGrouping;
-
-            var ws = _autoFilter.Range.Worksheet as XLWorksheet;
-            ws.SuspendEvents();
-
             var rows = _autoFilter.Range.Rows(2, _autoFilter.Range.RowCount());
 
             foreach (IXLRangeRow row in rows)
@@ -90,7 +86,6 @@ namespace ClosedXML.Excel
                 else
                     row.WorksheetRow().Hide();
             }
-            ws.ResumeEvents();
 
             return new XLDateTimeGroupFilteredColumn(_autoFilter, _column);
         }
@@ -212,7 +207,7 @@ namespace ClosedXML.Excel
 
         public IXLFilterConnector NotContains(String value)
         {
-            return ApplyCustomFilter("*" + value + "*", XLFilterOperator.Equal, s => !ContainsFunction(value, s));
+            return ApplyCustomFilter("*" + value + "*", XLFilterOperator.NotEqual, s => !ContainsFunction(value, s));
         }
 
         public XLFilterType FilterType { get; set; }
@@ -239,15 +234,13 @@ namespace ClosedXML.Excel
             _autoFilter.Filters.Add(_column, new List<XLFilter>());
 
             Boolean addToList = true;
-            var ws = _autoFilter.Range.Worksheet as XLWorksheet;
-            ws.SuspendEvents();
             var rows = _autoFilter.Range.Rows(2, _autoFilter.Range.RowCount());
             foreach (IXLRangeRow row in rows)
             {
                 Boolean foundOne = false;
                 foreach (double val in values)
                 {
-                    Func<Object, Boolean> condition = v => (v as IComparable).CompareTo(val) == 0;
+                    Func<Object, Boolean> condition = v => ((IComparable)v).CompareTo(val) == 0;
                     if (addToList)
                     {
                         _autoFilter.Filters[_column].Add(new XLFilter
@@ -269,7 +262,6 @@ namespace ClosedXML.Excel
 
                 addToList = false;
             }
-            ws.ResumeEvents();
         }
 
         private IEnumerable<double> GetValues(int value, XLTopBottomType type, bool takeTop)
@@ -312,8 +304,6 @@ namespace ClosedXML.Excel
             _autoFilter.Filters.Add(_column, new List<XLFilter>());
 
             Boolean addToList = true;
-            var ws = _autoFilter.Range.Worksheet as XLWorksheet;
-            ws.SuspendEvents();
             var rows = _autoFilter.Range.Rows(2, _autoFilter.Range.RowCount());
 
             foreach (IXLRangeRow row in rows)
@@ -321,7 +311,7 @@ namespace ClosedXML.Excel
                 Boolean foundOne = false;
                 foreach (double val in values)
                 {
-                    Func<Object, Boolean> condition = v => (v as IComparable).CompareTo(val) == 0;
+                    Func<Object, Boolean> condition = v => ((IComparable)v).CompareTo(val) == 0;
                     if (addToList)
                     {
                         _autoFilter.Filters[_column].Add(new XLFilter
@@ -344,8 +334,6 @@ namespace ClosedXML.Excel
 
                 addToList = false;
             }
-
-            ws.ResumeEvents();
         }
 
         private IEnumerable<double> GetAverageValues(bool aboveAverage)

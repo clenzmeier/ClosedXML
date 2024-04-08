@@ -1,6 +1,5 @@
 // Keep this file CodeMaid organised and cleaned
 using ClosedXML.Excel;
-using ClosedXML.Excel.CalcEngine.Exceptions;
 using NUnit.Framework;
 using System;
 using System.Linq;
@@ -8,27 +7,26 @@ using System.Linq;
 namespace ClosedXML.Tests.Excel.CalcEngine
 {
     [TestFixture]
+    [SetCulture("en-US")]
     public class LookupTests
     {
-        private XLWorkbook workbook;
+        private IXLWorksheet ws;
 
         #region Setup and teardown
 
         [OneTimeTearDown]
         public void Dispose()
         {
-            workbook.Dispose();
+            ws.Workbook.Dispose();
         }
 
         [SetUp]
         public void Init()
         {
-            // Make sure tests run on a deterministic culture
-            System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("en-US");
-            workbook = SetupWorkbook();
+            ws = SetupWorkbook();
         }
 
-        private XLWorkbook SetupWorkbook()
+        private IXLWorksheet SetupWorkbook()
         {
             var wb = new XLWorkbook();
             var ws = wb.AddWorksheet("Data");
@@ -83,38 +81,134 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 .CellRight()
                 .InsertTable(data);
 
-            return wb;
+            return ws;
         }
 
         #endregion Setup and teardown
 
         [Test]
+        public void Column()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Data");
+            wb.AddWorksheet("Other");
+
+            // If no argument, function uses the address of the cell that contains the formula
+            Assert.AreEqual(4, ws.Cell("D1").SetFormulaA1("COLUMN()").Value);
+
+            // With a reference, it returns the column number
+            Assert.AreEqual(26, ws.Cell("A1").SetFormulaA1("COLUMN(Z14)").Value);
+
+            // If a single column is used, return the column number 
+            Assert.AreEqual(3, ws.Cell("A2").SetFormulaA1("COLUMN(C:C)").Value);
+
+            // Return a horizontal array for multiple columns. Use SUM to verify content of an array since ROWS/COLUMNS don't work yet.
+            Assert.AreEqual(3 + 4, ws.Cell("A3").SetFormulaA1("SUM(COLUMN(C:D))").Value);
+            Assert.AreEqual(5 + 6 + 7, ws.Cell("A3").SetFormulaA1("SUM(COLUMN(E1:G10))").Value);
+
+            // Not contiguous range (multiple areas) returns #REF!
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A4").SetFormulaA1("COLUMN((D5:G10,I8:K12))").Value);
+
+            // Invalid references return #REF!
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A5").SetFormulaA1("COLUMN(NonExistent!F10)").Value);
+
+            // Return column number even for different worksheet
+            Assert.AreEqual(5, ws.Cell("A6").SetFormulaA1("COLUMN(Other!E7)").Value);
+
+            // Unexpected types return error
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A8").SetFormulaA1("COLUMN(TRUE)").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A7").SetFormulaA1("COLUMN(5)").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A8").SetFormulaA1("COLUMN(\"C5\")").Value);
+            Assert.AreEqual(XLError.DivisionByZero, ws.Cell("A9").SetFormulaA1("COLUMN(#DIV/0!)").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A10").SetFormulaA1("COLUMN(\"C5\")").Value);
+        }
+
+        [Test]
+        public void Columns_Blank_ReturnsValueError()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("COLUMNS(IF(TRUE,,))"));
+        }
+
+        [TestCase("0")]
+        [TestCase("1")]
+        [TestCase("99")]
+        [TestCase("-10")]
+        [TestCase("TRUE")]
+        [TestCase("FALSE")]
+        [TestCase("\"\"")]
+        [TestCase("\"A\"")]
+        [TestCase("\"Hello World\"")]
+        public void Columns_ScalarValues_ReturnsOne(string value)
+        {
+            Assert.AreEqual(1, XLWorkbook.EvaluateExpr($"COLUMNS({value})"));
+        }
+
+        [Test]
+        public void Columns_Error_ReturnsError()
+        {
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("COLUMNS(#DIV/0!)"));
+        }
+
+        [TestCase("{1}", 1)]
+        [TestCase("{1;2;3}", 1)]
+        [TestCase("{1,2,3,4;5,6,7,8}", 4)]
+        [TestCase("{TRUE,\"Z\";#DIV/0!,4}", 2)]
+        public void Columns_Arrays_ReturnsNumberOfColumns(string array, int expectedColumnCount)
+        {
+            Assert.AreEqual(expectedColumnCount, XLWorkbook.EvaluateExpr($"COLUMNS({array})"));
+        }
+
+        [TestCase("A1", 1)]
+        [TestCase("A1:A6", 1)]
+        [TestCase("B2:D6", 3)]
+        [TestCase("E7:AA14", 23)]
+        public void Columns_References_ReturnsNumberOfColumns(string range, int expectedColumnCount)
+        {
+            using var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
+            Assert.AreEqual(expectedColumnCount, sheet.Evaluate($"COLUMNS({range})"));
+        }
+
+        [Test]
+        public void Columns_NonContiguousReferences_ReturnsReferenceError()
+        {
+            // Spec says #NULL!, but Excel says #REF!
+            Assert.AreEqual(XLError.CellReference, XLWorkbook.EvaluateExpr("COLUMNS((A1,C3))"));
+        }
+
+        [Test]
         public void Hlookup()
         {
             // Range lookup false
-            var value = workbook.Evaluate(@"=HLOOKUP(""Total"",Data!$B$2:$I$71,4,FALSE)");
+            var value = ws.Evaluate(@"=HLOOKUP(""Total"",Data!$B$2:$I$71,4,FALSE)");
             Assert.AreEqual(179.64, value);
         }
 
         [Test]
         public void Hyperlink()
         {
-            XLHyperlink hl;
-            hl = XLWorkbook.EvaluateExpr("HYPERLINK(\"http://github.com/ClosedXML/ClosedXML\")") as XLHyperlink;
-            Assert.IsNotNull(hl);
-            Assert.AreEqual("http://github.com/ClosedXML/ClosedXML", hl.ExternalAddress.ToString());
-            Assert.AreEqual(string.Empty, hl.Tooltip);
+            using var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
 
-            hl = XLWorkbook.EvaluateExpr("HYPERLINK(\"mailto:jsmith@github.com\", \"jsmith@github.com\")") as XLHyperlink;
-            Assert.IsNotNull(hl);
-            Assert.AreEqual("mailto:jsmith@github.com", hl.ExternalAddress.ToString());
-            Assert.AreEqual("jsmith@github.com", hl.Tooltip);
+            var cell = sheet.Cell("B3");
+            cell.FormulaA1 = "HYPERLINK(\"http://github.com/ClosedXML/ClosedXML\")";
+            Assert.AreEqual("http://github.com/ClosedXML/ClosedXML", cell.Value);
+            Assert.False(cell.HasHyperlink);
+
+            cell = sheet.Cell("B4");
+            cell.FormulaA1 = "HYPERLINK(\"mailto:jsmith@github.com\", \"jsmith@github.com\")";
+            Assert.AreEqual("jsmith@github.com", cell.Value);
+            Assert.False(cell.HasHyperlink);
+
+            cell = sheet.Cell("B5");
+            cell.FormulaA1 = "HYPERLINK(\"[Test.xlsx]Sheet1!A5\", \"Cell A5\")";
+            Assert.AreEqual("Cell A5", cell.Value);
+            Assert.False(cell.HasHyperlink);
         }
 
         [Test]
         public void Index()
         {
-            var ws = workbook.Worksheets.First();
             Assert.AreEqual("Kivell", ws.Evaluate(@"=INDEX(B2:J12, 3, 4)"));
 
             // We don't support optional parameter fully here yet.
@@ -134,22 +228,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Index_Exceptions()
         {
-            var ws = workbook.Worksheets.First();
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:I10, 20, 1)"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:I10, 1, 10)"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:I2, 10)"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:I2, 4, 1)"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:I2, 4, )"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:B10, 20)"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:B10, 20, )"));
-            Assert.Throws<CellReferenceException>(() => ws.Evaluate(@"INDEX(B2:B10, , 4)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:I10, 20, 1)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:I10, 1, 10)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:I2, 10)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:I2, 4, 1)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:I2, 4, )"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:B10, 20)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:B10, 20, )"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"INDEX(B2:B10, , 4)"));
         }
 
         [Test]
         public void Match()
         {
-            var ws = workbook.Worksheets.First();
-
             Object value;
             value = ws.Evaluate(@"=MATCH(""Rep"", B2:I2, 0)");
             Assert.AreEqual(4, value);
@@ -197,54 +288,273 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Match_Exceptions()
         {
-            var ws = workbook.Worksheets.First();
-            Assert.Throws<CellValueException>(() => ws.Evaluate(@"=MATCH(""Rep"", B2:I5)"));
-            Assert.Throws<NoValueAvailableException>(() => ws.Evaluate(@"=MATCH(""Dummy"", B2:I2, 0)"));
-            Assert.Throws<NoValueAvailableException>(() => ws.Evaluate(@"=MATCH(4.5,B3:B45,-1)"));
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(@"=MATCH(""Rep"", B2:I5)"));
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"=MATCH(""Dummy"", B2:I2, 0)"));
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"=MATCH(4.5,B3:B45,-1)"));
+        }
+
+        [Test]
+        public void Row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Data");
+            wb.AddWorksheet("Other");
+
+            // If no argument, function uses the address of the cell that contains the formula
+            Assert.AreEqual(60, ws.Cell("M60").SetFormulaA1("ROW()").Value);
+
+            // With a reference, it returns the row number
+            Assert.AreEqual(12, ws.Cell("A1").SetFormulaA1("ROW(C12)").Value);
+
+            // If a full row reference to a single row is used, return the row number 
+            Assert.AreEqual(40, ws.Cell("A2").SetFormulaA1("ROW(40:40)").Value);
+
+            // Return a vertical array for multiple rows. Use SUM to verify content of an array since ROWS/COLUMNS don't work yet.
+            Assert.AreEqual(4 + 5 + 6 + 7, ws.Cell("A3").SetFormulaA1("SUM(ROW(4:7))").Value);
+            Assert.AreEqual(2 + 3 + 4, ws.Cell("A4").SetFormulaA1("SUM(ROW(C2:Z4))").Value);
+
+            // Not contiguous range (multiple areas) returns #REF!
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A5").SetFormulaA1("ROW((D5:G10,I8:K12))").Value);
+
+            // Invalid references return #REF!
+            Assert.AreEqual(XLError.CellReference, ws.Cell("A6").SetFormulaA1("ROW(NonExistent!F10)").Value);
+
+            // Return row number even for different worksheet
+            Assert.AreEqual(14, ws.Cell("A7").SetFormulaA1("ROW(Other!E14)").Value);
+
+            // Unexpected types return error
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A8").SetFormulaA1("ROW(IF(TRUE,TRUE))").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A9").SetFormulaA1("ROW(IF(TRUE,5))").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A10").SetFormulaA1("ROW(IF(TRUE,\"G15\"))").Value);
+            Assert.AreEqual(XLError.DivisionByZero, ws.Cell("A11").SetFormulaA1("ROW(#DIV/0!)").Value);
+        }
+
+        [Test]
+        public void Rows_Blank_ReturnsValueError()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("ROWS(IF(TRUE,,))"));
+        }
+
+        [TestCase("0")]
+        [TestCase("1")]
+        [TestCase("99")]
+        [TestCase("-10")]
+        [TestCase("TRUE")]
+        [TestCase("FALSE")]
+        [TestCase("\"\"")]
+        [TestCase("\"A\"")]
+        [TestCase("\"Hello World\"")]
+        public void Rows_ScalarValues_ReturnsOne(string value)
+        {
+            Assert.AreEqual(1, XLWorkbook.EvaluateExpr($"ROWS({value})"));
+        }
+
+        [Test]
+        public void Rows_Error_ReturnsError()
+        {
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("ROWS(#DIV/0!)"));
+        }
+
+        [TestCase("{1}", 1)]
+        [TestCase("{1;2;3}", 3)]
+        [TestCase("{1,2,3,4;5,6,7,8;9,10,11,12}", 3)]
+        [TestCase("{TRUE;#DIV/0!}", 2)]
+        public void Rows_Arrays_ReturnsNumberOfRows(string array, int expectedColumnCount)
+        {
+            Assert.AreEqual(expectedColumnCount, XLWorkbook.EvaluateExpr($"ROWS({array})"));
+        }
+
+        [TestCase("C3", 1)]
+        [TestCase("B3:E12", 10)]
+        [TestCase("AA21:AC400", 380)]
+        public void Rows_References_ReturnsNumberOfColumns(string range, int expectedColumnCount)
+        {
+            using var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
+            Assert.AreEqual(expectedColumnCount, sheet.Evaluate($"ROWS({range})"));
+        }
+
+        [Test]
+        public void Rows_NonContiguousReferences_ReturnsReferenceError()
+        {
+            // Spec says #NULL!, but Excel says #REF!
+            Assert.AreEqual(XLError.CellReference, XLWorkbook.EvaluateExpr("ROWS((A1,C3))"));
         }
 
         [Test]
         public void Vlookup()
         {
             // Range lookup false
-            var value = workbook.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,3,FALSE)");
+            var value = ws.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,3,FALSE)");
             Assert.AreEqual("Central", value);
 
-            value = workbook.Evaluate("=VLOOKUP(DATE(2015,5,22),Data!C:I,7,FALSE)");
+            value = ws.Evaluate("=VLOOKUP(DATE(2015,5,22),Data!C:I,7,FALSE)");
             Assert.AreEqual(63.68, value);
 
-            value = workbook.Evaluate(@"=VLOOKUP(""Central"",Data!D:E,2,FALSE)");
+            value = ws.Evaluate(@"=VLOOKUP(""Central"",Data!D:E,2,FALSE)");
             Assert.AreEqual("Kivell", value);
 
             // Case insensitive lookup
-            value = workbook.Evaluate(@"=VLOOKUP(""central"",Data!D:E,2,FALSE)");
+            value = ws.Evaluate(@"=VLOOKUP(""central"",Data!D:E,2,FALSE)");
             Assert.AreEqual("Kivell", value);
 
             // Range lookup true
-            value = workbook.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8,TRUE)");
+            value = ws.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8,TRUE)");
             Assert.AreEqual(179.64, value);
 
-            value = workbook.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8)");
+            value = ws.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8)");
             Assert.AreEqual(179.64, value);
 
-            value = workbook.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8,)");
+            value = ws.Evaluate("=VLOOKUP(3,Data!$B$2:$I$71,8,)");
             Assert.AreEqual(179.64, value);
 
-            value = workbook.Evaluate("=VLOOKUP(14.5,Data!$B$2:$I$71,8,TRUE)");
+            value = ws.Evaluate("=VLOOKUP(14.5,Data!$B$2:$I$71,8,TRUE)");
             Assert.AreEqual(174.65, value);
 
-            value = workbook.Evaluate("=VLOOKUP(50,Data!$B$2:$I$71,8,TRUE)");
+            value = ws.Evaluate("=VLOOKUP(50,Data!$B$2:$I$71,8,TRUE)");
             Assert.AreEqual(139.72, value);
         }
 
         [Test]
-        public void Vlookup_Exceptions()
+        public void Vlookup_ElementNotFound_ReturnsNotAvailableError()
         {
-            Assert.Throws<NoValueAvailableException>(() => workbook.Evaluate(@"=VLOOKUP("""",Data!$B$2:$I$71,3,FALSE)"));
-            Assert.Throws<NoValueAvailableException>(() => workbook.Evaluate(@"=VLOOKUP(50,Data!$B$2:$I$71,3,FALSE)"));
-            Assert.Throws<NoValueAvailableException>(() => workbook.Evaluate(@"=VLOOKUP(-1,Data!$B$2:$I$71,2,TRUE)"));
+            // Value not present in the range for exact search
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"=VLOOKUP("""",Data!$B$2:$I$71,3,FALSE)"));
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"=VLOOKUP(50,Data!$B$2:$I$71,3,FALSE)"));
 
-            Assert.Throws<CellReferenceException>(() => workbook.Evaluate(@"=VLOOKUP(20,Data!$B$2:$I$71,9,FALSE)"));
+            // Value in approximate search that is lower than first element
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"=VLOOKUP(-1,Data!$B$2:$I$71,2,TRUE)"));
+        }
+
+        [Test]
+        public void Vlookup_UnexpectedArguments()
+        {
+            // Lookup value can't be an error
+            Assert.AreEqual(XLError.DivisionByZero, ws.Evaluate("=VLOOKUP(#DIV/0!,B2:I71,1)"));
+
+            // Text value can't be over 255 chars
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate($"=VLOOKUP(\"{new string('A', 256)}\",B2:I71,1)"));
+
+            // Range can only be array or a reference. If other type, it returns the error #N/A
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("=VLOOKUP(1,1,1)"));
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("=VLOOKUP(1,TRUE,1)"));
+
+            // If range is a non-contiguous range, #N/A
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("=VLOOKUP(1,(B2:I5,B6:I10),1)"));
+
+            // The column index must be at most the same as width of the range. It is 9 here, but range is 8 cell wide.
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate("=VLOOKUP(20,B2:I71,9,FALSE)"));
+            // The column index must be at least 1. It is 0 here.
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("=VLOOKUP(20,B2:I71,0,FALSE)"));
+        }
+
+        [Test]
+        public void Vlookup_ColumnIndexParameter_UsesValueSemantic()
+        {
+            // If column index is not a whole number, it is truncated, so here 1.9 is truncated to 1
+            Assert.AreEqual(14.0, ws.Evaluate("=VLOOKUP(14,B2:I71,1.9)"));
+
+            // Column index is evaluated using a VALUE semantic
+            Assert.AreEqual(@"Jardine", ws.Evaluate("=VLOOKUP(3,B2:I71,\"2 5/2\")"));
+        }
+
+        [TestCase("\"TRUE\"")]
+        [TestCase("1")]
+        [TestCase("TRUE")]
+        public void Vlookup_FlagParameter_CoercedToBoolean(string flagValue)
+        {
+            Assert.AreEqual(5.0, ws.Evaluate($"VLOOKUP(5,B2:I71,1,{flagValue})"));
+        }
+
+        [Test]
+        public void Vlookup_BlankLookupValue_BehavesAsZero()
+        {
+            using var wb = new XLWorkbook();
+            var worksheet = wb.AddWorksheet();
+            worksheet.Cell("A1").InsertData(Enumerable.Range(-5, 10).Select(x => new object[] { x, $"Row with value {x}" }));
+
+            var actual = worksheet.Evaluate("VLOOKUP(IF(TRUE,,),A1:B10,2)");
+
+            Assert.AreEqual("Row with value 0", actual);
+        }
+
+        [Test]
+        public void Vlookup_ApproximateSearch_OmitsValuesWithDifferentType()
+        {
+            using var wb = new XLWorkbook();
+            var worksheet = wb.AddWorksheet();
+            worksheet.Cell("A1").Value = "0";
+            worksheet.Cell("A2").Value = "1";
+            worksheet.Cell("A3").Value = 1;
+            worksheet.Cell("A4").Value = "0";
+            worksheet.Cell("A5").Value = "text";
+            worksheet.Cell("A6").Value = Blank.Value;
+            worksheet.Cell("A7").Value = 2;
+            worksheet.Cell("B1").InsertData(Enumerable.Range(1, 7).Select(x => $"Row {x}"));
+
+            var actual = worksheet.Evaluate("VLOOKUP(1.9,A1:B7,2,TRUE)");
+            Assert.AreEqual("Row 3", actual);
+        }
+
+        [Test]
+        public void Vlookup_OnlyCellsWithDifferentType_ReturnsNotAvailable()
+        {
+            using var wb = new XLWorkbook();
+            var worksheet = wb.AddWorksheet();
+            Assert.AreEqual(XLError.NoValueAvailable, worksheet.Evaluate("VLOOKUP(1,A1,1,TRUE)"));
+        }
+
+        [Test]
+        public void Vlookup_OnlyOneValueSurreoundedByIgnoredTypes()
+        {
+            using var wb = new XLWorkbook();
+            var worksheet = wb.AddWorksheet();
+            worksheet.Cell("A3").Value = 5;
+
+            Assert.AreEqual(5, worksheet.Evaluate("VLOOKUP(6,A1:A5,1,TRUE)"));
+        }
+
+        [Test]
+        public void Vlookup_ResultAtTheHighestCellWithTrailingDifferentTypeAtTheEnd()
+        {
+            using var wb = new XLWorkbook();
+            var worksheet = wb.AddWorksheet();
+            worksheet.Cell("A1").Value = 1;
+            worksheet.Cell("A2").Value = 2;
+            worksheet.Cell("A3").Value = 3;
+            worksheet.Cell("A4").Value = Blank.Value;
+
+            Assert.AreEqual(3, worksheet.Evaluate("VLOOKUP(3,A1:A4,1,TRUE)"));
+        }
+
+        [Test]
+        public void Vlookup_ApproximateSearch_ReturnsLastRowForMultipleEqualValues()
+        {
+            var wb = new XLWorkbook();
+            var sheet = wb.AddWorksheet();
+            sheet.Cell("A1").Value = 1;
+            sheet.Cell("A2").Value = 3;
+            sheet.Cell("A3").Value = 3;
+            sheet.Cell("A4").Value = 3;
+            sheet.Cell("A5").Value = 3;
+            sheet.Cell("A6").Value = 3;
+            sheet.Cell("A7").Value = 3;
+            sheet.Cell("A8").Value = 9;
+            sheet.Cell("B1").InsertData(Enumerable.Range(1, 8));
+
+            // If there is a section of values with same value, return the value at the highest row
+            var actual = sheet.Evaluate("VLOOKUP(3, A1:B8, 2, TRUE)");
+            Assert.AreEqual(7, actual);
+
+            // If the last value is in the highest row, just return value outright
+            actual = sheet.Evaluate("VLOOKUP(3, A2:B7, 2, TRUE)");
+            Assert.AreEqual(7, actual);
+        }
+
+        [Test]
+        public void Vlookup_CanSearchArrays()
+        {
+            Assert.AreEqual(2, XLWorkbook.EvaluateExpr("VLOOKUP(4, {1,2; 3,2; 5,3; 7,4}, 2)"));
         }
     }
 }

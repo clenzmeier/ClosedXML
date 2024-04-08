@@ -1,5 +1,4 @@
 // Keep this file CodeMaid organised and cleaned
-using ClosedXML.Excel.CalcEngine.Exceptions;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -13,7 +12,7 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly List<object> _list = new List<object>();
         private readonly bool NumbersOnly;
 
-        private double[] _numericValues;
+        private double[]? _numericValues;
 
         public Tally()
             : this(false)
@@ -27,7 +26,7 @@ namespace ClosedXML.Excel.CalcEngine
             : this(p, false)
         { }
 
-        public Tally(IEnumerable<Expression> p, bool numbersOnly)
+        public Tally(IEnumerable<Expression>? p, bool numbersOnly)
         {
             if (p != null)
             {
@@ -77,6 +76,29 @@ namespace ClosedXML.Excel.CalcEngine
             return nums.Average();
         }
 
+        public double Median()
+        {
+            var nums = NumericValuesInternal()
+                        .OrderBy(n => n)
+                        .ToArray();
+
+            if (nums.Length == 0) throw new ApplicationException("No values");
+
+            bool hasEvenCount = nums.Length % 2 == 0;
+            if (hasEvenCount)
+            {
+                int numElementsToSkip = (nums.Length / 2) - 1;
+
+                return nums.Skip(numElementsToSkip)
+                           .Take(2)
+                           .Average();
+            }
+
+            int medianIndex = (int)Math.Floor(nums.Length / 2d);
+
+            return nums[medianIndex];
+        }
+
         public double Count()
         {
             return Count(NumbersOnly);
@@ -90,20 +112,20 @@ namespace ClosedXML.Excel.CalcEngine
                 return _list.Count(o => !CalcEngineHelpers.ValueIsBlank(o));
         }
 
-        public double DevSq()
+        public object DevSq()
         {
             var nums = NumericValuesInternal();
-            if (nums.Length == 0) throw new CellValueException("No numeric parameters.");
+            if (nums.Length == 0) return XLError.IncompatibleValue;
 
             return nums.Sum(x => Math.Pow(x - Average(), 2));
         }
 
-        public double Geomean()
+        public object GeoMean()
         {
             var nums = NumericValuesInternal();
 
-            if (nums.Length == 0) throw new NumberException("No numeric parameters.");
-            if (HasNonPositiveNumbers()) throw new NumberException("Incorrect parameters. Use only positive numbers in your data.");
+            if (nums.Length == 0) return XLError.NumberInvalid;
+            if (HasNonPositiveNumbers()) return XLError.NumberInvalid;
 
             return Math.Pow(Product(), 1.0 / nums.Length);
         }
@@ -225,7 +247,7 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         private double[] NumericValuesInternal()
-                    => LazyInitializer.EnsureInitialized(ref _numericValues, () => NumericValuesEnumerable().ToArray());
+                    => LazyInitializer.EnsureInitialized(ref _numericValues, () => NumericValuesEnumerable().ToArray())!;
 
         // If aggressiveConversion == true, then try to parse non-numeric types to double too
         private bool TryParseToDouble(object value, bool aggressiveConversion, out double d)

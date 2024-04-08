@@ -1,4 +1,6 @@
-﻿using ClosedXML.Excel.Caching;
+#nullable disable
+
+using ClosedXML.Excel.Caching;
 using System.Collections.Generic;
 
 namespace ClosedXML.Excel

@@ -58,7 +58,7 @@ namespace ClosedXML.Examples.Misc
             dv1.ErrorTitle = "Number out of range";
             dv1.ErrorMessage = "This cell only allows the number 2.";
 
-            // Date after the millenium
+            // Date after the millennium
             var dv2 = ws.Cell("A4").CreateDataValidation();
             dv2.Date.EqualOrGreaterThan(new DateTime(2000, 1, 1));
             // Change the input message
@@ -131,8 +131,8 @@ namespace ClosedXML.Examples.Misc
             ws.CopyTo(ws.Name + " - Copy");
             ws2.CopyTo(ws2.Name + " - Copy");
 
-            wb.AddWorksheet("Copy From Range 1").FirstCell().Value = ws.RangeUsed(XLCellsUsedOptions.All);
-            wb.AddWorksheet("Copy From Range 2").FirstCell().Value = ws2.RangeUsed(XLCellsUsedOptions.All);
+            wb.AddWorksheet("Copy From Range 1").FirstCell().CopyFrom(ws.RangeUsed(XLCellsUsedOptions.All));
+            wb.AddWorksheet("Copy From Range 2").FirstCell().CopyFrom(ws2.RangeUsed(XLCellsUsedOptions.All));
 
             wb.SaveAs(filePath);
         }

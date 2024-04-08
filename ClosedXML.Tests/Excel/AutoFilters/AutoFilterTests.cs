@@ -51,7 +51,7 @@ namespace ClosedXML.Tests
                     .CellBelow().SetValue("Carlos")
                     .CellBelow().SetValue("Dominic");
                 ws.RangeUsed().SetAutoFilter().Sort();
-                Assert.AreEqual("Carlos", ws.Cell(4, 3).GetString());
+                Assert.AreEqual("Carlos", ws.Cell(4, 3).GetText());
             }
         }
 
@@ -192,7 +192,7 @@ namespace ClosedXML.Tests
 
                 autoFilter.Column(1).AddFilter("Carlos");
 
-                Assert.AreEqual("Carlos", ws.Cell(5, 3).GetString());
+                Assert.AreEqual("Carlos", ws.Cell(5, 3).GetText());
                 Assert.AreEqual(2, autoFilter.VisibleRows.Count());
                 Assert.AreEqual(3, autoFilter.VisibleRows.First().WorksheetRow().RowNumber());
                 Assert.AreEqual(5, autoFilter.VisibleRows.Last().WorksheetRow().RowNumber());
@@ -237,8 +237,9 @@ namespace ClosedXML.Tests
             {
                 // Set thread culture to French, which should format numbers using a space as thousands separator
                 var culture = CultureInfo.CreateSpecificCulture("fr-FR");
-                // but use a period instead of a comma as for decimal separator
+                // but use a period instead of a comma as for decimal separator and space as group separator
                 culture.NumberFormat.CurrencyDecimalSeparator = ".";
+                culture.NumberFormat.CurrencyGroupSeparator = " ";
 
                 Thread.CurrentThread.CurrentCulture = culture;
 
@@ -271,6 +272,97 @@ namespace ClosedXML.Tests
             finally
             {
                 Thread.CurrentThread.CurrentCulture = backupCulture;
+            }
+        }
+
+        [Test]
+        public void Issue1917NotContainsFilter()
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var wb = new XLWorkbook())
+                {
+                    var ws = wb.Worksheets.Add("Test");
+                    ws.Cell(1, 1).SetValue("StringCol");
+
+                    for (var i = 0; i < 5; i++)
+                    {
+                        ws.Cell(i + 2, 1).SetValue($"String{i}");
+                    }
+
+                    var autoFilter = ws.RangeUsed()
+                        .SetAutoFilter();
+
+                    autoFilter.Column(1).NotContains("String3");
+                    Assert.AreEqual(1, autoFilter.HiddenRows.Count());
+
+                    wb.SaveAs(ms);
+                }
+
+                ms.Position = 0;
+                using (var wb = new XLWorkbook(ms))
+                {
+                    var ws = wb.Worksheets.Worksheet("Test");
+                    var autoFilter = ws.AutoFilter;
+
+                    autoFilter.Reapply();
+                    Assert.AreEqual(1, autoFilter.HiddenRows.Count());
+                }
+            }
+        }
+
+        [Test]
+        [TestCase("ends")]
+        [TestCase("begins")]
+        [TestCase("equal")]
+        [TestCase("contains")]
+        public void NotStringFilter(string type)
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var wb = new XLWorkbook())
+                {
+                    var ws = wb.Worksheets.Add("Test");
+                    ws.Cell(1, 1).SetValue("StringCol");
+
+                    for (var i = 0; i < 5; i++)
+                    {
+                        ws.Cell(i + 2, 1).SetValue($"{i}-String{i}");
+                    }
+
+                    ws.Columns().AdjustToContents();
+                    var autoFilter = ws.RangeUsed()
+                        .SetAutoFilter();
+
+                    switch (type)
+                    {
+                        case "ends":
+                            autoFilter.Column(1).NotEndsWith("3");
+                            break;
+                        case "begins":
+                            autoFilter.Column(1).NotBeginsWith("3");
+                            break;
+                        case "equal":
+                            autoFilter.Column(1).NotEqualTo("3-String3");
+                            break;
+                        case "contains":
+                            autoFilter.Column(1).NotContains("3-");
+                            break;
+                    }
+                    Assert.AreEqual(1, autoFilter.HiddenRows.Count());
+
+                    wb.SaveAs(ms);
+                }
+
+                ms.Position = 0;
+                using (var wb = new XLWorkbook(ms))
+                {
+                    var ws = wb.Worksheets.Worksheet("Test");
+                    var autoFilter = ws.AutoFilter;
+
+                    autoFilter.Reapply();
+                    Assert.AreEqual(1, autoFilter.HiddenRows.Count());
+                }
             }
         }
     }

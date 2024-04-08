@@ -1,4 +1,4 @@
-﻿// Keep this file CodeMaid organised and cleaned
+// Keep this file CodeMaid organised and cleaned
 using ClosedXML.Attributes;
 using ClosedXML.Extensions;
 using System;
@@ -11,7 +11,7 @@ namespace ClosedXML.Excel.InsertData
 {
     internal class ObjectReader : IInsertDataReader
     {
-        private const BindingFlags bindingFlags = BindingFlags.Public
+        private const BindingFlags MemberBindingFlags = BindingFlags.Public
                                                   | BindingFlags.Instance
                                                   | BindingFlags.Static;
 
@@ -23,20 +23,20 @@ namespace ClosedXML.Excel.InsertData
         {
             _data = data?.Cast<object>() ?? throw new ArgumentNullException(nameof(data));
 
-            var itemType = data.GetItemType();
+            var itemType = data.GetItemType()!;
             if (itemType.IsNullableType())
                 itemType = itemType.GetUnderlyingType();
 
-            _members = itemType.GetFields(bindingFlags).Cast<MemberInfo>()
-                .Concat(itemType.GetProperties(bindingFlags))
+            _members = itemType.GetFields(MemberBindingFlags).Cast<MemberInfo>()
+                .Concat(itemType.GetProperties(MemberBindingFlags).Where(pi => !pi.GetIndexParameters().Any()))
                 .Where(mi => !XLColumnAttribute.IgnoreMember(mi))
-                .OrderBy(mi => XLColumnAttribute.GetOrder(mi))
+                .OrderBy(XLColumnAttribute.GetOrder)
                 .ToArray();
 
             _staticMembers = _members.Select(ReflectionExtensions.IsStatic).ToArray();
         }
 
-        public IEnumerable<IEnumerable<object>> GetData()
+        public IEnumerable<IEnumerable<object?>> GetData()
         {
             return _data.Select(GetItemData);
         }
@@ -46,7 +46,7 @@ namespace ClosedXML.Excel.InsertData
             return _members.Length;
         }
 
-        public string GetPropertyName(int propertyIndex)
+        public string? GetPropertyName(int propertyIndex)
         {
             if (propertyIndex < 0)
                 throw new ArgumentOutOfRangeException(nameof(propertyIndex), "Property index must be non-negative");
@@ -67,7 +67,7 @@ namespace ClosedXML.Excel.InsertData
             return _data.Count();
         }
 
-        private IEnumerable<object> GetItemData(object item)
+        private IEnumerable<object?> GetItemData(object item)
         {
             for (int i = 0; i < _members.Length; i++)
             {

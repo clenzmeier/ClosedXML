@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -62,14 +64,6 @@ namespace ClosedXML.Excel
             return cells;
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLCells CellsUsed(Boolean includeFormats)
-        {
-            return CellsUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents
-            );
-        }
 
         public IXLCells CellsUsed(XLCellsUsedOptions options)
         {
@@ -77,12 +71,6 @@ namespace ClosedXML.Excel
             foreach (XLRangeColumn container in _ranges)
                 cells.Add(container.RangeAddress);
             return cells;
-        }
-
-        public IXLRangeColumns SetDataType(XLDataType dataType)
-        {
-            _ranges.ForEach(c => c.DataType = dataType);
-            return this;
         }
 
         #endregion IXLRangeColumns Members

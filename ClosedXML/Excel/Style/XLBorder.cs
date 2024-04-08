@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -351,109 +353,109 @@ namespace ClosedXML.Excel
         public IXLStyle SetOutsideBorder(XLBorderStyleValues value)
         {
             OutsideBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetOutsideBorderColor(XLColor value)
         {
             OutsideBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetInsideBorder(XLBorderStyleValues value)
         {
             InsideBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetInsideBorderColor(XLColor value)
         {
             InsideBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetLeftBorder(XLBorderStyleValues value)
         {
             LeftBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetLeftBorderColor(XLColor value)
         {
             LeftBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetRightBorder(XLBorderStyleValues value)
         {
             RightBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetRightBorderColor(XLColor value)
         {
             RightBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetTopBorder(XLBorderStyleValues value)
         {
             TopBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetTopBorderColor(XLColor value)
         {
             TopBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetBottomBorder(XLBorderStyleValues value)
         {
             BottomBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetBottomBorderColor(XLColor value)
         {
             BottomBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalUp()
         {
             DiagonalUp = true;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalUp(Boolean value)
         {
             DiagonalUp = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalDown()
         {
             DiagonalDown = true;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalDown(Boolean value)
         {
             DiagonalDown = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalBorder(XLBorderStyleValues value)
         {
             DiagonalBorder = value;
-            return _container.Style;
+            return _style;
         }
 
         public IXLStyle SetDiagonalBorderColor(XLColor value)
         {
             DiagonalBorderColor = value;
-            return _container.Style;
+            return _style;
         }
 
         #endregion IXLBorder Members
@@ -590,22 +592,10 @@ namespace ClosedXML.Excel
                     }));
             }
 
-#if _NET40_
-
             public void Dispose()
             {
-                // net40 doesn't support Janitor.Fody, so let's dispose manually
-                DisposeManaged();
+                // Leave this empty so that Janitor.Fody can do its work
             }
-
-#else
-
-            public void Dispose()
-            {
-                // Leave this empty (for non net40 targets) so that Janitor.Fody can do its work
-            }
-
-#endif
         }
     }
 }

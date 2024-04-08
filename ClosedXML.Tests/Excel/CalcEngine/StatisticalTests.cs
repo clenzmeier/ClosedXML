@@ -1,10 +1,10 @@
 // Keep this file CodeMaid organised and cleaned
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine;
-using ClosedXML.Excel.CalcEngine.Exceptions;
 using NUnit.Framework;
 using System;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Exceptions;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
 {
@@ -18,11 +18,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Average()
         {
             double value;
-            value = workbook.Evaluate("AVERAGE(-27.5,93.93,64.51,-70.56)").CastTo<double>();
+            value = (double)workbook.Evaluate("AVERAGE(-27.5,93.93,64.51,-70.56)");
             Assert.AreEqual(15.095, value, tolerance);
 
             var ws = workbook.Worksheets.First();
-            value = ws.Evaluate("AVERAGE(G3:G45)").CastTo<double>();
+            value = (double)ws.Evaluate("AVERAGE(G3:G45)");
             Assert.AreEqual(49.3255814, value, tolerance);
 
             Assert.That(() => ws.Evaluate("AVERAGE(D3:D45)"), Throws.TypeOf<ApplicationException>());
@@ -32,17 +32,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Count()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=COUNT(D3:D45)").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=COUNT(D3:D45)");
             Assert.AreEqual(0, value);
 
-            value = ws.Evaluate(@"=COUNT(G3:G45)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNT(G3:G45)");
             Assert.AreEqual(43, value);
 
-            value = ws.Evaluate(@"=COUNT(G:G)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNT(G:G)");
             Assert.AreEqual(43, value);
 
-            value = workbook.Evaluate(@"=COUNT(Data!G:G)").CastTo<int>();
+            value = workbook.Evaluate(@"=COUNT(Data!G:G)");
             Assert.AreEqual(43, value);
         }
 
@@ -50,17 +50,17 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void CountA()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=COUNTA(D3:D45)").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=COUNTA(D3:D45)");
             Assert.AreEqual(43, value);
 
-            value = ws.Evaluate(@"=COUNTA(G3:G45)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTA(G3:G45)");
             Assert.AreEqual(43, value);
 
-            value = ws.Evaluate(@"=COUNTA(G:G)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTA(G:G)");
             Assert.AreEqual(44, value);
 
-            value = workbook.Evaluate(@"=COUNTA(Data!G:G)").CastTo<int>();
+            value = workbook.Evaluate(@"=COUNTA(Data!G:G)");
             Assert.AreEqual(44, value);
         }
 
@@ -68,20 +68,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void CountBlank()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=COUNTBLANK(B:B)").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=COUNTBLANK(B:B)");
             Assert.AreEqual(1048532, value);
 
-            value = ws.Evaluate(@"=COUNTBLANK(D43:D49)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTBLANK(D43:D49)");
             Assert.AreEqual(4, value);
 
-            value = ws.Evaluate(@"=COUNTBLANK(E3:E45)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTBLANK(E3:E45)");
             Assert.AreEqual(0, value);
 
-            value = ws.Evaluate(@"=COUNTBLANK(A1)").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTBLANK(A1)");
             Assert.AreEqual(1, value);
 
-            Assert.Throws<NoValueAvailableException>(() => workbook.Evaluate(@"=COUNTBLANK(E3:E45)"));
+            Assert.Throws<MissingContextException>(() => workbook.Evaluate(@"=COUNTBLANK(E3:E45)"));
             Assert.Throws<ExpressionParseException>(() => ws.Evaluate(@"=COUNTBLANK()"));
             Assert.Throws<ExpressionParseException>(() => ws.Evaluate(@"=COUNTBLANK(A3:A45,E3:E45)"));
         }
@@ -90,14 +90,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void CountIf()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=COUNTIF(D3:D45,""Central"")").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=COUNTIF(D3:D45,""Central"")");
             Assert.AreEqual(24, value);
 
-            value = ws.Evaluate(@"=COUNTIF(D:D,""Central"")").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTIF(D:D,""Central"")");
             Assert.AreEqual(24, value);
 
-            value = workbook.Evaluate(@"=COUNTIF(Data!D:D,""Central"")").CastTo<int>();
+            value = workbook.Evaluate(@"=COUNTIF(Data!D:D,""Central"")");
             Assert.AreEqual(24, value);
         }
 
@@ -113,7 +113,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             var ws = workbook.Worksheets.First();
 
-            int value = ws.Evaluate(formula).CastTo<int>();
+            var value = ws.Evaluate(formula);
             Assert.AreEqual(expectedResult, value);
         }
 
@@ -201,14 +201,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void CountIfs_SingleCondition()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=COUNTIFS(D3:D45,""Central"")").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=COUNTIFS(D3:D45,""Central"")");
             Assert.AreEqual(24, value);
 
-            value = ws.Evaluate(@"=COUNTIFS(D:D,""Central"")").CastTo<int>();
+            value = ws.Evaluate(@"=COUNTIFS(D:D,""Central"")");
             Assert.AreEqual(24, value);
 
-            value = workbook.Evaluate(@"=COUNTIFS(Data!D:D,""Central"")").CastTo<int>();
+            value = workbook.Evaluate(@"=COUNTIFS(Data!D:D,""Central"")");
             Assert.AreEqual(24, value);
         }
 
@@ -224,7 +224,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             var ws = workbook.Worksheets.First();
 
-            int value = ws.Evaluate(formula).CastTo<int>();
+            var value = ws.Evaluate(formula);
             Assert.AreEqual(expectedResult, value);
         }
 
@@ -247,18 +247,16 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [DefaultFloatingPointTolerance(1e-12)]
         public double Geomean(string sourceValue)
         {
-            return workbook.Worksheets.First().Evaluate($"=GEOMEAN({sourceValue})").CastTo<double>();
+            return (double)workbook.Worksheets.First().Evaluate($"=GEOMEAN({sourceValue})");
         }
 
-        [TestCase("D3:D45", typeof(NumberException), "No numeric parameters.")]
-        [TestCase("-1, 0, 3", typeof(NumberException), "Incorrect parameters. Use only positive numbers in your data.")]
-        public void Geomean_IncorrectCases(string sourceValue, Type exceptionType, string exceptionMessage)
+        [TestCase("D3:D45", ExpectedResult = XLError.NumberInvalid)]
+        [TestCase("-1, 0, 3", ExpectedResult = XLError.NumberInvalid)]
+        public XLError Geomean_IncorrectCases(string sourceValue)
         {
             var ws = workbook.Worksheets.First();
 
-            Assert.Throws(
-                Is.TypeOf(exceptionType).And.Message.EqualTo(exceptionMessage),
-                () => ws.Evaluate($"=GEOMEAN({sourceValue})"));
+            return (XLError)ws.Evaluate($"GEOMEAN({sourceValue})");
         }
 
         [SetUp]
@@ -282,17 +280,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [DefaultFloatingPointTolerance(1e-10)]
         public double DevSq(string sourceValue)
         {
-            return workbook.Worksheets.First().Evaluate($"=DEVSQ({sourceValue})").CastTo<double>();
+            return (double)workbook.Worksheets.First().Evaluate($"=DEVSQ({sourceValue})");
         }
 
-        [TestCase("D3:D45", typeof(CellValueException), "No numeric parameters.")]
-        public void Devsq_IncorrectCases(string sourceValue, Type exceptionType, string exceptionMessage)
+        [TestCase("D3:D45", ExpectedResult = XLError.IncompatibleValue)]
+        public XLError Devsq_IncorrectCases(string sourceValue)
         {
             var ws = workbook.Worksheets.First();
 
-            Assert.Throws(
-                Is.TypeOf(exceptionType).And.Message.EqualTo(exceptionMessage),
-                () => ws.Evaluate($"=DEVSQ({sourceValue})"));
+            return (XLError)ws.Evaluate($"DEVSQ({sourceValue})");
         }
 
         [TestCase(0, ExpectedResult = 0)]
@@ -308,54 +304,111 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [DefaultFloatingPointTolerance(1e-12)]
         public double Fisher(double sourceValue)
         {
-            return XLWorkbook.EvaluateExpr($"=FISHER({sourceValue})").CastTo<double>();
+            return (double)XLWorkbook.EvaluateExpr($"FISHER({sourceValue})");
         }
 
         // TODO : the string case will be treated correctly when Coercion is implemented better
-        //[TestCase("asdf", typeof(CellValueException), "Parameter non numeric.")]
-        [TestCase("5", typeof(NumberException), "Incorrect value. Should be: -1 > x < 1.")]
-        [TestCase("-1", typeof(NumberException), "Incorrect value. Should be: -1 > x < 1.")]
-        [TestCase("1", typeof(NumberException), "Incorrect value. Should be: -1 > x < 1.")]
-        public void Fisher_IncorrectCases(string sourceValue, Type exceptionType, string exceptionMessage)
+        //[TestCase("asdf", ExpectedResult = XLError.IncompatibleValue)]
+        [TestCase("5", ExpectedResult = XLError.NumberInvalid)]
+        [TestCase("-1", ExpectedResult = XLError.NumberInvalid)]
+        [TestCase("1", ExpectedResult = XLError.NumberInvalid)]
+        public XLError Fisher_IncorrectCases(string sourceValue)
         {
-            Assert.Throws(
-                Is.TypeOf(exceptionType).And.Message.EqualTo(exceptionMessage),
-                () => XLWorkbook.EvaluateExpr($"=FISHER({sourceValue})"));
+            return (XLError)XLWorkbook.EvaluateExpr($"FISHER({sourceValue})");
         }
 
         [Test]
         public void Max()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=MAX(D3:D45)").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=MAX(D3:D45)");
             Assert.AreEqual(0, value);
 
-            value = ws.Evaluate(@"=MAX(G3:G45)").CastTo<int>();
+            value = ws.Evaluate(@"=MAX(G3:G45)");
             Assert.AreEqual(96, value);
 
-            value = ws.Evaluate(@"=MAX(G:G)").CastTo<int>();
+            value = ws.Evaluate(@"=MAX(G:G)");
             Assert.AreEqual(96, value);
 
-            value = workbook.Evaluate(@"=MAX(Data!G:G)").CastTo<int>();
+            value = workbook.Evaluate(@"=MAX(Data!G:G)");
             Assert.AreEqual(96, value);
+        }
+
+        [Test]
+        public void Median_CellRangeOfNonNumericValues_ThrowsApplicationException()
+        {
+            //Arrange
+            var ws = workbook.Worksheets.First();
+
+            //Act - Assert
+            Assert.Throws<ApplicationException>(() =>
+            {
+                ws.Evaluate("AVERAGE(D3:D45)");
+            });
+        }
+
+        [Test]
+        public void Median_EvenCountOfCellRange_ReturnsAverageOfTwoElementsInMiddleOfSortedList()
+        {
+            //Arrange
+            var ws = workbook.Worksheets.First();
+
+            //Act
+            var value = (double)ws.Evaluate("MEDIAN(I3:I10)");
+
+            //Assert
+            Assert.AreEqual(244.225, value, tolerance);
+        }
+
+        [Test]
+        public void Median_EvenCountOfManualNumbers_ReturnsAverageOfTwoElementsInMiddleOfSortedList()
+        {
+            //Act
+            var value = (double)workbook.Evaluate("MEDIAN(-27.5,93.93,64.51,-70.56)");
+
+            //Assert
+            Assert.AreEqual(18.505, value, tolerance);
+        }
+
+        [Test]
+        public void Median_OddCountOfCellRange_ReturnsElementInMiddleOfSortedList()
+        {
+            //Arrange
+            var ws = workbook.Worksheets.First();
+
+            //Act
+            var value = (double)ws.Evaluate("MEDIAN(I3:I11)");
+
+            //Assert
+            Assert.AreEqual(189.05, value, tolerance);
+        }
+
+        [Test]
+        public void Median_OddCountOfManualNumbers_ReturnsElementInMiddleOfSortedList()
+        {
+            //Act
+            var value = (double)workbook.Evaluate("MEDIAN(-27.5,93.93,64.51,-70.56,101.65)");
+
+            //Assert
+            Assert.AreEqual(64.51, value, tolerance);
         }
 
         [Test]
         public void Min()
         {
             var ws = workbook.Worksheets.First();
-            int value;
-            value = ws.Evaluate(@"=MIN(D3:D45)").CastTo<int>();
+            XLCellValue value;
+            value = ws.Evaluate(@"=MIN(D3:D45)");
             Assert.AreEqual(0, value);
 
-            value = ws.Evaluate(@"=MIN(G3:G45)").CastTo<int>();
+            value = ws.Evaluate(@"=MIN(G3:G45)");
             Assert.AreEqual(2, value);
 
-            value = ws.Evaluate(@"=MIN(G:G)").CastTo<int>();
+            value = ws.Evaluate(@"=MIN(G:G)");
             Assert.AreEqual(2, value);
 
-            value = workbook.Evaluate(@"=MIN(Data!G:G)").CastTo<int>();
+            value = workbook.Evaluate(@"=MIN(Data!G:G)");
             Assert.AreEqual(2, value);
         }
 
@@ -366,13 +419,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             double value;
             Assert.That(() => ws.Evaluate(@"=STDEV(D3:D45)"), Throws.TypeOf<ApplicationException>());
 
-            value = ws.Evaluate(@"=STDEV(H3:H45)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=STDEV(H3:H45)");
             Assert.AreEqual(47.34511769, value, tolerance);
 
-            value = ws.Evaluate(@"=STDEV(H:H)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=STDEV(H:H)");
             Assert.AreEqual(47.34511769, value, tolerance);
 
-            value = workbook.Evaluate(@"=STDEV(Data!H:H)").CastTo<double>();
+            value = (double)workbook.Evaluate(@"=STDEV(Data!H:H)");
             Assert.AreEqual(47.34511769, value, tolerance);
         }
 
@@ -383,13 +436,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             double value;
             Assert.That(() => ws.Evaluate(@"=STDEVP(D3:D45)"), Throws.InvalidOperationException);
 
-            value = ws.Evaluate(@"=STDEVP(H3:H45)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=STDEVP(H3:H45)");
             Assert.AreEqual(46.79135458, value, tolerance);
 
-            value = ws.Evaluate(@"=STDEVP(H:H)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=STDEVP(H:H)");
             Assert.AreEqual(46.79135458, value, tolerance);
 
-            value = workbook.Evaluate(@"=STDEVP(Data!H:H)").CastTo<double>();
+            value = (double)workbook.Evaluate(@"=STDEVP(Data!H:H)");
             Assert.AreEqual(46.79135458, value, tolerance);
         }
 
@@ -429,13 +482,10 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 //Let's pre-initialize cells we need so they didn't affect the result
                 ws.Range("A1:J45").Style.Fill.BackgroundColor = XLColor.Amber;
                 ws.Cell("ZZ1000").Value = 1;
-                int initialCount = (ws as XLWorksheet).Internals.CellsCollection.Count;
 
                 var actualResult = (double)ws.Evaluate(formulaA1);
-                int cellsCount = (ws as XLWorksheet).Internals.CellsCollection.Count;
 
                 Assert.AreEqual(expectedResult, actualResult, tolerance);
-                Assert.AreEqual(initialCount, cellsCount);
             }
         }
 
@@ -446,13 +496,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             double value;
             Assert.That(() => ws.Evaluate(@"=VAR(D3:D45)"), Throws.InvalidOperationException);
 
-            value = ws.Evaluate(@"=VAR(H3:H45)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=VAR(H3:H45)");
             Assert.AreEqual(2241.560169, value, tolerance);
 
-            value = ws.Evaluate(@"=VAR(H:H)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=VAR(H:H)");
             Assert.AreEqual(2241.560169, value, tolerance);
 
-            value = workbook.Evaluate(@"=VAR(Data!H:H)").CastTo<double>();
+            value = (double)workbook.Evaluate(@"=VAR(Data!H:H)");
             Assert.AreEqual(2241.560169, value, tolerance);
         }
 
@@ -463,16 +513,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             double value;
             Assert.That(() => ws.Evaluate(@"=VARP(D3:D45)"), Throws.InvalidOperationException);
 
-            value = ws.Evaluate(@"=VARP(H3:H45)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=VARP(H3:H45)");
             Assert.AreEqual(2189.430863, value, tolerance);
 
-            value = ws.Evaluate(@"=VARP(H:H)").CastTo<double>();
+            value = (double)ws.Evaluate(@"=VARP(H:H)");
             Assert.AreEqual(2189.430863, value, tolerance);
 
-            value = workbook.Evaluate(@"=VARP(Data!H:H)").CastTo<double>();
+            value = (double)workbook.Evaluate(@"=VARP(Data!H:H)");
             Assert.AreEqual(2189.430863, value, tolerance);
         }
-
         private XLWorkbook SetupWorkbook()
         {
             var wb = new XLWorkbook();

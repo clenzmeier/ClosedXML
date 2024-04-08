@@ -1,3 +1,5 @@
+#nullable disable
+
 using ClosedXML.Extensions;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
@@ -12,6 +14,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ap = DocumentFormat.OpenXml.ExtendedProperties;
+using Formula = DocumentFormat.OpenXml.Spreadsheet.Formula;
 using Op = DocumentFormat.OpenXml.CustomProperties;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
@@ -62,6 +65,9 @@ namespace ClosedXML.Excel
 
         private void ResetAllRelIds()
         {
+            foreach (var pc in PivotCachesInternal)
+                pc.WorkbookCacheRelId = null;
+
             foreach (var ws in Worksheets.Cast<XLWorksheet>())
             {
                 ws.SheetId = 0;
@@ -69,7 +75,6 @@ namespace ClosedXML.Excel
 
                 foreach (var pt in ws.PivotTables.Cast<XLPivotTable>())
                 {
-                    pt.WorkbookCacheRelId = null;
                     pt.CacheDefinitionRelId = null;
                     pt.RelId = null;
                 }
@@ -169,23 +174,27 @@ namespace ClosedXML.Excel
                     Properties.Manager = efp.Properties.GetFirstChild<Manager>().Text;
             }
 
-            Stylesheet s = null;
-            if (dSpreadsheet.WorkbookPart.WorkbookStylesPart != null &&
-                dSpreadsheet.WorkbookPart.WorkbookStylesPart.Stylesheet != null)
-            {
-                s = dSpreadsheet.WorkbookPart.WorkbookStylesPart.Stylesheet;
-            }
-
-            NumberingFormats numberingFormats = s == null ? null : s.NumberingFormats;
-            Fills fills = s == null ? null : s.Fills;
-            Borders borders = s == null ? null : s.Borders;
-            Fonts fonts = s == null ? null : s.Fonts;
+            Stylesheet s = dSpreadsheet.WorkbookPart.WorkbookStylesPart?.Stylesheet;
+            NumberingFormats numberingFormats = s?.NumberingFormats;
+            Fills fills = s?.Fills;
+            Borders borders = s?.Borders;
+            Fonts fonts = s?.Fonts;
             Int32 dfCount = 0;
             Dictionary<Int32, DifferentialFormat> differentialFormats;
             if (s != null && s.DifferentialFormats != null)
                 differentialFormats = s.DifferentialFormats.Elements<DifferentialFormat>().ToDictionary(k => dfCount++);
             else
                 differentialFormats = new Dictionary<Int32, DifferentialFormat>();
+
+            // If the loaded workbook has a changed "Normal" style, it might affect the default width of a column.
+            var normalStyle = s?.CellStyles?.Elements<CellStyle>().FirstOrDefault(x => x.BuiltinId is not null && x.BuiltinId.Value == 0);
+            if (normalStyle != null)
+            {
+                var normalStyleKey = ((XLStyle)Style).Key;
+                LoadStyle(ref normalStyleKey, (Int32)normalStyle.FormatId.Value, s, fills, borders, fonts, numberingFormats);
+                Style = new XLStyle(null, normalStyleKey);
+                ColumnWidth = CalculateColumnWidth(8, Style.Font, this);
+            }
 
             var sheets = dSpreadsheet.WorkbookPart.Workbook.Sheets;
             Int32 position = 0;
@@ -242,9 +251,9 @@ namespace ClosedXML.Excel
                                                        sheetFormatProperties.CustomHeight.Value);
 
                                 if (sheetFormatProperties.DefaultColumnWidth != null)
-                                {
-                                    ws.ColumnWidth = sheetFormatProperties.DefaultColumnWidth;
-                                }
+                                    ws.ColumnWidth = XLHelper.ConvertWidthToNoC(sheetFormatProperties.DefaultColumnWidth.Value, ws.Style.Font, this);
+                                else if (sheetFormatProperties.BaseColumnWidth != null)
+                                    ws.ColumnWidth = CalculateColumnWidth(sheetFormatProperties.BaseColumnWidth.Value, ws.Style.Font, this);
                             }
                         }
                         else if (reader.ElementType == typeof(SheetViews))
@@ -458,7 +467,7 @@ namespace ClosedXML.Excel
             var bookViews = workbook.BookViews;
             if (bookViews != null && bookViews.FirstOrDefault() is WorkbookView workbookView)
             {
-                if (workbookView.ActiveTab == null)
+                if (workbookView.ActiveTab == null || !workbookView.ActiveTab.HasValue)
                 {
                     Worksheets.First().SetTabActive().Unhide();
                 }
@@ -478,18 +487,166 @@ namespace ClosedXML.Excel
 
             #region Pivot tables
 
+            foreach (var pivotTableCacheDefinitionPart in dSpreadsheet.WorkbookPart.GetPartsOfType<PivotTableCacheDefinitionPart>())
+            {
+                if (pivotTableCacheDefinitionPart?.PivotCacheDefinition?.CacheSource?.WorksheetSource != null)
+                {
+                    var pivotSourceReference = ParsePivotSourceReference(pivotTableCacheDefinitionPart);
+                    if (pivotSourceReference == null)
+                        // We don't support external sources
+                        continue;
+
+                    var pivotCache = PivotCachesInternal.Add(pivotSourceReference);
+
+                    // If WorkbookCacheRelId already has a value, it means the pivot source is being reused
+                    if (string.IsNullOrWhiteSpace(pivotCache.WorkbookCacheRelId))
+                    {
+                        pivotCache.WorkbookCacheRelId = dSpreadsheet.WorkbookPart.GetIdOfPart(pivotTableCacheDefinitionPart);
+                    }
+
+                    if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit != null)
+                    {
+                        if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit == 0U)
+                        {
+                            pivotCache.ItemsToRetainPerField = XLItemsToRetain.None;
+                        }
+                        else if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit == XLHelper.MaxRowNumber)
+                        {
+                            pivotCache.ItemsToRetainPerField = XLItemsToRetain.Max;
+                        }
+                    }
+
+                    if (pivotTableCacheDefinitionPart.PivotCacheDefinition?.CacheFields != null)
+                    {
+                        foreach (var cf in pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheFields.Elements<CacheField>())
+                        {
+                            var fieldName = cf.Name.Value;
+                            if (pivotCache.ContainsField(fieldName))
+                            {
+                                // We don't allow duplicate field names... but what do we do if we find one? Let's just skip it.
+                                continue;
+                            }
+
+                            var items = new List<XLCellValue>();
+                            if (cf.SharedItems?.Any() ?? false)
+                            {
+                                // If there are no shared items, the cache record won't contain field items
+                                // referencing the shared items
+                                foreach (var item in cf.SharedItems.Elements())
+                                {
+                                    // https://msdn.microsoft.com/en-us/library/documentformat.openxml.spreadsheet.shareditems.aspx
+                                    switch (item)
+                                    {
+                                        case NumberItem numberItem:
+                                            items.Add(numberItem.Val.Value);
+                                            break;
+
+                                        case BooleanItem booleanItem:
+                                            items.Add(booleanItem.Val.Value);
+                                            break;
+
+                                        case DateTimeItem dateTimeItem:
+                                            items.Add(dateTimeItem.Val.Value);
+                                            break;
+
+                                        case StringItem stringItem:
+                                            items.Add(stringItem.Val.Value);
+                                            break;
+
+                                        case ErrorItem errorItem:
+                                            if (!XLErrorParser.TryParseError(errorItem.Val.Value, out var error))
+                                                throw new InvalidOperationException($"Unknown error {errorItem.Val.Value}.");
+
+                                            items.Add(error);
+                                            break;
+
+                                        case MissingItem:
+                                            items.Add(Blank.Value);
+                                            break;
+                                    }
+                                }
+                            }
+
+                            pivotCache.AddCachedField(fieldName, items);
+                        }
+                    }
+
+                    if (pivotTableCacheDefinitionPart.PivotTableCacheRecordsPart?.PivotCacheRecords != null)
+                    {
+                        foreach (var record in pivotTableCacheDefinitionPart.PivotTableCacheRecordsPart.PivotCacheRecords.Elements<PivotCacheRecord>())
+                        {
+                            for (int i = 0; i < record.ChildElements.Count; i++)
+                            {
+                                var items = pivotCache.GetFieldValues(i);
+                                var item = record.ElementAt(i);
+
+                                switch (item)
+                                {
+                                    //case FieldItem fieldItem:
+                                    //    var sharedString = sharedStrings[fieldItem.Val];
+                                    //    items.Add(sharedString.Text);
+                                    //    break;
+
+                                    case NumberItem numberItem:
+                                        items.Add(numberItem.Val.Value);
+                                        break;
+
+                                    case BooleanItem booleanItem:
+                                        items.Add(booleanItem.Val.Value);
+                                        break;
+
+                                    case DateTimeItem dateTimeItem:
+                                        items.Add(dateTimeItem.Val.Value);
+                                        break;
+
+                                    case StringItem stringItem:
+                                        items.Add(stringItem.Val.Value);
+                                        break;
+
+                                    case ErrorItem:
+                                        //TODO: create specific new class to represent this?
+                                        //items.Add(null);
+                                        throw new NotImplementedException();
+
+                                    case MissingItem:
+                                        items.Add(Blank.Value);
+                                        break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (pivotTableCacheDefinitionPart.PivotCacheDefinition.SaveData != null)
+                    {
+                        pivotCache.SaveSourceData = pivotTableCacheDefinitionPart.PivotCacheDefinition.SaveData.Value;
+                    }
+                }
+            }
+
             // Delay loading of pivot tables until all sheets have been loaded
             foreach (var dSheet in sheets.OfType<Sheet>())
             {
-                var worksheetPart = dSpreadsheet.WorkbookPart.GetPartById(dSheet.Id) as WorksheetPart;
+                var worksheetPart = (WorksheetPart)dSpreadsheet.WorkbookPart.GetPartById(dSheet.Id);
 
-                if (worksheetPart != null)
+                if (worksheetPart is not null)
                 {
                     var ws = (XLWorksheet)WorksheetsInternal.Worksheet(dSheet.Name);
 
                     foreach (var pivotTablePart in worksheetPart.PivotTableParts)
                     {
-                        var pivotTableCacheDefinitionPart = pivotTablePart.PivotTableCacheDefinitionPart;
+                        var cache = pivotTablePart.PivotTableCacheDefinitionPart;
+                        var cacheDefinitionRelId = dSpreadsheet.WorkbookPart.GetIdOfPart(cache);
+
+                        var pivotSource = PivotCachesInternal
+                            .FirstOrDefault<XLPivotCache>(ps => ps.WorkbookCacheRelId == cacheDefinitionRelId);
+
+                        if (pivotSource == null)
+                        {
+                            // If it's missing, find a 'similar' pivot cache, i.e. one that's based on the same source range/table
+                            pivotSource = PivotCachesInternal
+                                .FirstOrDefault<XLPivotCache>(ps => ps.PivotSourceReference.Equals(ParsePivotSourceReference(cache)));
+                        }
+
                         var pivotTableDefinition = pivotTablePart.PivotTableDefinition;
 
                         var target = ws.FirstCell();
@@ -499,74 +656,9 @@ namespace ClosedXML.Excel
                             target = ws.Range(pivotTableDefinition.Location.Reference.Value).FirstCell();
                         }
 
-                        IXLRange source = null;
-                        XLPivotTableSourceType sourceType = XLPivotTableSourceType.Range;
-                        if (pivotTableCacheDefinitionPart?.PivotCacheDefinition?.CacheSource?.WorksheetSource != null)
+                        if (target != null && pivotSource != null)
                         {
-                            // TODO: Implement other sources besides worksheetSource
-                            // But for now assume names and references point directly to a range
-                            var wss = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheSource.WorksheetSource;
-
-                            if (!String.IsNullOrEmpty(wss.Id))
-                            {
-                                var externalRelationship = pivotTableCacheDefinitionPart.ExternalRelationships.FirstOrDefault(er => er.Id.Equals(wss.Id));
-                                if (externalRelationship?.IsExternal ?? false)
-                                {
-                                    // We don't support external sources
-                                    continue;
-                                }
-                            }
-
-                            if (wss.Name != null)
-                            {
-                                var table = ws
-                                    .Workbook
-                                    .Worksheets
-                                    .SelectMany(ws1 => ws1.Tables)
-                                    .FirstOrDefault(t => t.Name.Equals(wss.Name.Value));
-
-                                if (table != null)
-                                {
-                                    sourceType = XLPivotTableSourceType.Table;
-                                    source = table;
-                                }
-                                else
-                                {
-                                    sourceType = XLPivotTableSourceType.Range;
-                                    source = this.Range(wss.Name.Value);
-                                }
-                            }
-                            else
-                            {
-                                sourceType = XLPivotTableSourceType.Range;
-
-                                IXLWorksheet sourceSheet;
-                                if (wss.Sheet == null)
-                                    sourceSheet = ws;
-                                else if (WorksheetsInternal.TryGetWorksheet(wss.Sheet.Value, out sourceSheet))
-                                    source = this.Range(sourceSheet.Range(wss.Reference.Value).RangeAddress.ToStringRelative(includeSheet: true));
-                            }
-
-                            if (source == null)
-                                continue;
-                        }
-
-                        if (target != null && source != null)
-                        {
-                            XLPivotTable pt;
-                            switch (sourceType)
-                            {
-                                case XLPivotTableSourceType.Range:
-                                    pt = ws.PivotTables.Add(pivotTableDefinition.Name, target, source) as XLPivotTable;
-                                    break;
-
-                                case XLPivotTableSourceType.Table:
-                                    pt = ws.PivotTables.Add(pivotTableDefinition.Name, target, source as XLTable) as XLPivotTable;
-                                    break;
-
-                                default:
-                                    throw new NotSupportedException($"Pivot table source type {sourceType} is not supported.");
-                            }
+                            var pt = ws.PivotTables.Add(pivotTableDefinition.Name, target, pivotSource) as XLPivotTable;
 
                             if (!String.IsNullOrWhiteSpace(StringValue.ToString(pivotTableDefinition?.ColumnHeaderCaption ?? String.Empty)))
                                 pt.SetColumnHeaderCaption(StringValue.ToString(pivotTableDefinition.ColumnHeaderCaption));
@@ -575,8 +667,7 @@ namespace ClosedXML.Excel
                                 pt.SetRowHeaderCaption(StringValue.ToString(pivotTableDefinition.RowHeaderCaption));
 
                             pt.RelId = worksheetPart.GetIdOfPart(pivotTablePart);
-                            pt.CacheDefinitionRelId = pivotTablePart.GetIdOfPart(pivotTableCacheDefinitionPart);
-                            pt.WorkbookCacheRelId = dSpreadsheet.WorkbookPart.GetIdOfPart(pivotTableCacheDefinitionPart);
+                            pt.CacheDefinitionRelId = pivotTablePart.GetIdOfPart(cache);
 
                             if (pivotTableDefinition.MergeItem != null) pt.MergeAndCenterWithLabels = pivotTableDefinition.MergeItem.Value;
                             if (pivotTableDefinition.Indent != null) pt.RowLabelIndent = (int)pivotTableDefinition.Indent.Value;
@@ -602,15 +693,6 @@ namespace ClosedXML.Excel
                             if (pivotTableDefinition.ItemPrintTitles != null) pt.RepeatRowLabels = pivotTableDefinition.ItemPrintTitles.Value;
                             if (pivotTableDefinition.FieldPrintTitles != null) pt.PrintTitles = pivotTableDefinition.FieldPrintTitles.Value;
                             if (pivotTableDefinition.EnableDrill != null) pt.EnableShowDetails = pivotTableDefinition.EnableDrill.Value;
-                            if (pivotTableCacheDefinitionPart.PivotCacheDefinition.SaveData != null) pt.SaveSourceData = pivotTableCacheDefinitionPart.PivotCacheDefinition.SaveData.Value;
-
-                            if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit != null)
-                            {
-                                if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit == 0U)
-                                    pt.ItemsToRetainPerField = XLItemsToRetain.None;
-                                else if (pivotTableCacheDefinitionPart.PivotCacheDefinition.MissingItemsLimit == XLHelper.MaxRowNumber)
-                                    pt.ItemsToRetainPerField = XLItemsToRetain.Max;
-                            }
 
                             if (pivotTableDefinition.ShowMissing != null && pivotTableDefinition.MissingCaption != null)
                                 pt.EmptyCellReplacement = pivotTableDefinition.MissingCaption.Value;
@@ -658,22 +740,20 @@ namespace ClosedXML.Excel
                                 {
                                     if (rf.Index < pivotTableDefinition.PivotFields.Count)
                                     {
-                                        IXLPivotField pivotField = null;
                                         if (rf.Index.Value == -2)
-                                            pivotField = pt.RowLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+                                        {
+                                            pt.RowLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
+                                        }
                                         else
                                         {
-                                            var pf = pivotTableDefinition.PivotFields.ElementAt(rf.Index.Value) as PivotField;
-                                            if (pf == null)
+                                            if (!(pivotTableDefinition.PivotFields.ElementAt(rf.Index.Value) is PivotField pf))
                                                 continue;
 
-                                            var cacheField = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheFields.ElementAt(rf.Index.Value) as CacheField;
-                                            if (pt.SourceRangeFieldsAvailable.Contains(cacheField.Name?.Value))
-                                                pivotField = pf.Name != null
-                                                    ? pt.RowLabels.Add(cacheField.Name, pf.Name.Value)
-                                                    : pt.RowLabels.Add(cacheField.Name.Value);
-                                            else
-                                                continue;
+                                            var cacheFieldName = pivotSource.FieldNames[rf.Index.Value];
+
+                                            var pivotField = pf.Name != null
+                                                ? pt.RowLabels.Add(cacheFieldName, pf.Name.Value)
+                                                : pt.RowLabels.Add(cacheFieldName);
 
                                             if (pivotField != null)
                                             {
@@ -700,17 +780,14 @@ namespace ClosedXML.Excel
                                         pivotField = pt.ColumnLabels.Add(XLConstants.PivotTable.ValuesSentinalLabel);
                                     else if (cf.Index < pivotTableDefinition.PivotFields.Count)
                                     {
-                                        var pf = pivotTableDefinition.PivotFields.ElementAt(cf.Index.Value) as PivotField;
-                                        if (pf == null)
+                                        if (!(pivotTableDefinition.PivotFields.ElementAt(cf.Index.Value) is PivotField pf))
                                             continue;
 
-                                        var cacheField = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheFields.ElementAt(cf.Index.Value) as CacheField;
-                                        if (pt.SourceRangeFieldsAvailable.Contains(cacheField.Name?.Value))
-                                            pivotField = pf.Name != null
-                                                ? pt.ColumnLabels.Add(cacheField.Name, pf.Name.Value)
-                                                : pt.ColumnLabels.Add(cacheField.Name.Value);
-                                        else
-                                            continue;
+                                        var cacheFieldName = pivotSource.FieldNames[cf.Index.Value];
+
+                                        pivotField = pf.Name != null
+                                            ? pt.ColumnLabels.Add(cacheFieldName, pf.Name.Value)
+                                            : pt.ColumnLabels.Add(cacheFieldName);
 
                                         if (pivotField != null)
                                         {
@@ -736,18 +813,15 @@ namespace ClosedXML.Excel
                                         pivotValue = pt.Values.Add(XLConstants.PivotTable.ValuesSentinalLabel);
                                     else if (df.Field.Value < pivotTableDefinition.PivotFields.Count)
                                     {
-                                        var pf = pivotTableDefinition.PivotFields.ElementAt((int)df.Field.Value) as PivotField;
-                                        if (pf == null)
+                                        if (!(pivotTableDefinition.PivotFields.ElementAt((int)df.Field.Value) is PivotField pf))
                                             continue;
 
-                                        var cacheField = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheFields.ElementAt((int)df.Field.Value) as CacheField;
+                                        var cacheFieldName = pivotSource.FieldNames[(int)df.Field.Value];
 
                                         if (pf.Name != null)
                                             pivotValue = pt.Values.Add(pf.Name.Value, df.Name.Value);
-                                        else if (cacheField.Name != null && pt.SourceRangeFieldsAvailable.Contains<String>(cacheField.Name))
-                                            pivotValue = pt.Values.Add(cacheField.Name.Value, df.Name.Value);
                                         else
-                                            continue;
+                                            pivotValue = pt.Values.Add(cacheFieldName, df.Name.Value);
 
                                         if (df.NumberFormatId != null) pivotValue.NumberFormat.SetNumberFormatId((int)df.NumberFormatId.Value);
                                         if (df.Subtotal != null) pivotValue = pivotValue.SetSummaryFormula(df.Subtotal.Value.ToClosedXml());
@@ -759,20 +833,20 @@ namespace ClosedXML.Excel
 
                                         if (df.BaseField?.Value != null)
                                         {
-                                            var col = pt.SourceRange.Column(df.BaseField.Value + 1);
+                                            var col = pt.PivotCache.PivotSourceReference.SourceRange.Column(df.BaseField.Value + 1);
 
                                             var items = col.CellsUsed()
                                                         .Select(c => c.Value)
                                                         .Skip(1) // Skip header column
                                                         .Distinct().ToList();
 
-                                            pivotValue.BaseField = col.FirstCell().GetValue<string>();
+                                            pivotValue.BaseFieldName = col.FirstCell().GetValue<string>();
 
                                             if (df.BaseItem?.Value != null)
                                             {
                                                 var bi = (int)df.BaseItem.Value;
                                                 if (bi.Between(0, items.Count - 1))
-                                                    pivotValue.BaseItem = items[(int)df.BaseItem.Value].ToString();
+                                                    pivotValue.BaseItemValue = items[(int)df.BaseItem.Value];
                                             }
                                         }
                                     }
@@ -784,16 +858,12 @@ namespace ClosedXML.Excel
                             {
                                 foreach (var pageField in pivotTableDefinition.PageFields.Cast<PageField>())
                                 {
-                                    var pf = pivotTableDefinition.PivotFields.ElementAt(pageField.Field.Value) as PivotField;
-                                    if (pf == null)
+                                    if (!(pivotTableDefinition.PivotFields.ElementAt(pageField.Field.Value) is PivotField pf))
                                         continue;
 
-                                    var cacheField = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheFields.ElementAt(pageField.Field.Value) as CacheField;
+                                   var cacheFieldValues = pivotSource.GetFieldValues(pageField.Field.Value);
 
-                                    if (!pt.SourceRangeFieldsAvailable.Contains(cacheField.Name?.Value))
-                                        continue;
-
-                                    var filterName = pf.Name?.Value ?? cacheField.Name?.Value;
+                                    var filterName = pf.Name?.Value ?? pivotSource.FieldNames[pageField.Field.Value];
 
                                     IXLPivotField rf;
                                     if (pageField.Name?.Value != null)
@@ -802,17 +872,19 @@ namespace ClosedXML.Excel
                                         rf = pt.ReportFilters.Add(filterName);
 
                                     var openXmlItems = new List<Item>();
-                                    if ((pageField.Item?.HasValue ?? false)
-                                        && pf.Items.Any() && cacheField.SharedItems.Any())
+
+                                    if (OpenXmlHelper.GetBooleanValueAsBool(pf.MultipleItemSelectionAllowed, false))
+                                    {
+                                        openXmlItems.AddRange(pf.Items.Cast<Item>());
+                                    }
+                                    else if ((pageField.Item?.HasValue ?? false)
+                                             && pf.Items.Any()
+                                             && cacheFieldValues.Any())
                                     {
                                         if (!(pf.Items.ElementAt(Convert.ToInt32(pageField.Item.Value)) is Item item))
                                             continue;
 
                                         openXmlItems.Add(item);
-                                    }
-                                    else if (OpenXmlHelper.GetBooleanValueAsBool(pf.MultipleItemSelectionAllowed, false))
-                                    {
-                                        openXmlItems.AddRange(pf.Items.Cast<Item>());
                                     }
 
                                     foreach (var item in openXmlItems)
@@ -820,34 +892,8 @@ namespace ClosedXML.Excel
                                         if (!OpenXmlHelper.GetBooleanValueAsBool(item.Hidden, false)
                                             && (item.Index?.HasValue ?? false))
                                         {
-                                            var sharedItem = cacheField.SharedItems.ElementAt(Convert.ToInt32((uint)item.Index));
-                                            // https://msdn.microsoft.com/en-us/library/documentformat.openxml.spreadsheet.shareditems.aspx
-                                            switch (sharedItem)
-                                            {
-                                                case NumberItem numberItem:
-                                                    rf.AddSelectedValue(Convert.ToDouble(numberItem.Val.Value));
-                                                    break;
-
-                                                case DateTimeItem dateTimeItem:
-                                                    rf.AddSelectedValue(Convert.ToDateTime(dateTimeItem.Val.Value));
-                                                    break;
-
-                                                case BooleanItem booleanItem:
-                                                    rf.AddSelectedValue(Convert.ToBoolean(booleanItem.Val.Value));
-                                                    break;
-
-                                                case StringItem stringItem:
-                                                    rf.AddSelectedValue(stringItem.Val.Value);
-                                                    break;
-
-                                                case MissingItem missingItem:
-                                                case ErrorItem errorItem:
-                                                    // Ignore missing and error items
-                                                    break;
-
-                                                default:
-                                                    throw new NotImplementedException();
-                                            }
+                                            var value = cacheFieldValues[(int)item.Index.Value];
+                                            rf.AddSelectedValue(value);
                                         }
                                     }
                                 }
@@ -855,7 +901,7 @@ namespace ClosedXML.Excel
                                 pt.TargetCell = pt.TargetCell.CellAbove(pt.ReportFilters.Count() + 1);
                             }
 
-                            LoadPivotStyleFormats(pt, pivotTableDefinition, pivotTableCacheDefinitionPart.PivotCacheDefinition, differentialFormats);
+                            LoadPivotStyleFormats(pt, pivotTableDefinition, differentialFormats);
                         }
                     }
                 }
@@ -864,7 +910,70 @@ namespace ClosedXML.Excel
             #endregion Pivot tables
         }
 
-        private void LoadPivotStyleFormats(XLPivotTable pt, PivotTableDefinition ptd, PivotCacheDefinition pcd, Dictionary<Int32, DifferentialFormat> differentialFormats)
+        private XLPivotSourceReference ParsePivotSourceReference(PivotTableCacheDefinitionPart pivotTableCacheDefinitionPart)
+        {
+            // TODO: Implement other sources besides worksheetSource
+            // But for now assume names and references point directly to a range
+            var wss = pivotTableCacheDefinitionPart.PivotCacheDefinition.CacheSource.WorksheetSource;
+
+            if (!String.IsNullOrEmpty(wss.Id))
+            {
+                var externalRelationship = pivotTableCacheDefinitionPart.ExternalRelationships.FirstOrDefault(er => er.Id.Equals(wss.Id));
+                if (externalRelationship?.IsExternal ?? false)
+                {
+                    // We don't support external sources
+                    return null;
+                }
+            }
+
+            if (wss.Name is not null)
+            {
+                // Table or named range
+                var table = Worksheets
+                    .SelectMany(ws1 => ws1.Tables)
+                    .FirstOrDefault(t => t.Name.Equals(wss.Name.Value));
+
+                return table is not null
+                    ? new XLPivotSourceReference(table)
+                    : new XLPivotSourceReference(Range(wss.Name.Value));
+            }
+
+            if (wss.Sheet is not null && wss.Reference is not null)
+            {
+                // Skip sources that used data from deleted worksheets
+                if (!TryGetWorksheet(wss.Sheet.Value, out var sourceSheet))
+                {
+                    return null;
+                }
+
+                var range = Range(sourceSheet.Range(wss.Reference.Value).RangeAddress.ToStringRelative(includeSheet: true));
+                return new XLPivotSourceReference(range);
+            }
+
+            throw new NotImplementedException();
+        }
+
+        /// <summary>
+        /// Calculate expected column width as a number displayed in the column in Excel from
+        /// number of characters that should fit into the width and a font.
+        /// </summary>
+        internal static double CalculateColumnWidth(double charWidth, IXLFont font, XLWorkbook workbook)
+        {
+            // Convert width as a number of characters and translate it into a given number of pixels.
+            int mdw = workbook.GraphicEngine.GetMaxDigitWidth(font, workbook.DpiX).RoundToInt();
+            int defaultColWidthPx = XLHelper.NoCToPixels(charWidth, mdw).RoundToInt();
+
+            // Excel then rounds this number up to the nearest multiple of 8 pixels, so that
+            // scrolling across columns and rows is faster.
+            int roundUpToMultiple = defaultColWidthPx + (8 - defaultColWidthPx % 8);
+
+            // and last convert the width in pixels to width displayed in Excel. Shouldn't round the number, because
+            // it causes inconsistency with conversion to other units, but other places in ClosedXML do = keep for now.
+            double defaultColumnWidth = XLHelper.PixelToNoC(roundUpToMultiple, mdw).Round(2);
+            return defaultColumnWidth;
+        }
+
+        private void LoadPivotStyleFormats(XLPivotTable pt, PivotTableDefinition ptd, Dictionary<Int32, DifferentialFormat> differentialFormats)
         {
             if (ptd.Formats == null)
                 return;
@@ -942,7 +1051,7 @@ namespace ClosedXML.Excel
                     }
                     else
                     {
-                        var fieldName = pt.SourceRangeFieldsAvailable.ElementAt(fieldIndex);
+                        var fieldName = pt.PivotCache.SourceRangeFields.ElementAt(fieldIndex);
                         field = (XLPivotField)pt.ImplementedFields.SingleOrDefault(f => f.SourceName.Equals(fieldName));
 
                         if (field is null)
@@ -1013,19 +1122,18 @@ namespace ClosedXML.Excel
                             }
                             else
                             {
-                                var additionalFieldName = pt.SourceRangeFieldsAvailable.ElementAt(fieldIndex);
+                                var additionalFieldName = pt.PivotCache.SourceRangeFields.ElementAt(fieldIndex);
                                 var additionalField = pt.ImplementedFields
                                     .Single(f => f.SourceName == additionalFieldName);
 
-                                var cacheField = pcd.CacheFields.OfType<CacheField>()
-                                    .FirstOrDefault(cf => cf.Name == additionalFieldName);
-
-                                Predicate<Object> predicate = null;
-                                if ((cacheField?.SharedItems?.Any() ?? false)
-                                    && fieldItemValue < cacheField.SharedItems.Count)
+                                Predicate<XLCellValue> predicate = null;
+                                if (pt.PivotCache.TryGetFieldIndex(additionalFieldName, out var index))
                                 {
-                                    var value = cacheField.SharedItems.OfType<StringItem>().ElementAt(fieldItemValue).Val?.Value;
-                                    predicate = o => o.ToString() == value;
+                                    var values = pt.PivotCache.GetFieldValues(index);
+                                    if (fieldItemValue < values.Count)
+                                    {
+                                        predicate = o => o.ToString() == values[fieldItemValue].ToString();
+                                    }
                                 }
 
                                 styleFormat = (styleFormat as XLPivotValueStyleFormat)
@@ -1105,7 +1213,7 @@ namespace ClosedXML.Excel
             }
         }
 
-        private void LoadDrawings(WorksheetPart wsPart, IXLWorksheet ws)
+        private void LoadDrawings(WorksheetPart wsPart, XLWorksheet ws)
         {
             if (wsPart.DrawingsPart != null)
             {
@@ -1125,24 +1233,24 @@ namespace ClosedXML.Excel
                         stream.CopyTo(ms);
                         var vsdp = GetPropertiesFromAnchor(anchor);
 
-                        var picture = (ws as XLWorksheet).AddPicture(ms, vsdp.Name, Convert.ToInt32(vsdp.Id.Value)) as XLPicture;
+                        var picture = ws.AddPicture(ms, vsdp.Name, Convert.ToInt32(vsdp.Id.Value)) as XLPicture;
                         picture.RelId = imgId;
 
                         Xdr.ShapeProperties spPr = anchor.Descendants<Xdr.ShapeProperties>().First();
                         picture.Placement = XLPicturePlacement.FreeFloating;
 
                         if (spPr?.Transform2D?.Extents?.Cx.HasValue ?? false)
-                            picture.Width = ConvertFromEnglishMetricUnits(spPr.Transform2D.Extents.Cx, GraphicsUtils.Graphics.DpiX);
+                            picture.Width = ConvertFromEnglishMetricUnits(spPr.Transform2D.Extents.Cx, ws.Workbook.DpiX);
 
                         if (spPr?.Transform2D?.Extents?.Cy.HasValue ?? false)
-                            picture.Height = ConvertFromEnglishMetricUnits(spPr.Transform2D.Extents.Cy, GraphicsUtils.Graphics.DpiY);
+                            picture.Height = ConvertFromEnglishMetricUnits(spPr.Transform2D.Extents.Cy, ws.Workbook.DpiY);
 
                         if (anchor is Xdr.AbsoluteAnchor)
                         {
                             var absoluteAnchor = anchor as Xdr.AbsoluteAnchor;
                             picture.MoveTo(
-                                ConvertFromEnglishMetricUnits(absoluteAnchor.Position.X.Value, GraphicsUtils.Graphics.DpiX),
-                                ConvertFromEnglishMetricUnits(absoluteAnchor.Position.Y.Value, GraphicsUtils.Graphics.DpiY)
+                                ConvertFromEnglishMetricUnits(absoluteAnchor.Position.X.Value, ws.Workbook.DpiX),
+                                ConvertFromEnglishMetricUnits(absoluteAnchor.Position.Y.Value, ws.Workbook.DpiY)
                             );
                         }
                         else if (anchor is Xdr.OneCellAnchor)
@@ -1167,8 +1275,8 @@ namespace ClosedXML.Excel
                                 if (shapeProperties != null)
                                 {
                                     picture.MoveTo(
-                                        ConvertFromEnglishMetricUnits(spPr.Transform2D.Offset.X, GraphicsUtils.Graphics.DpiX),
-                                        ConvertFromEnglishMetricUnits(spPr.Transform2D.Offset.Y, GraphicsUtils.Graphics.DpiY)
+                                        ConvertFromEnglishMetricUnits(spPr.Transform2D.Offset.X, ws.Workbook.DpiX),
+                                        ConvertFromEnglishMetricUnits(spPr.Transform2D.Offset.Y, ws.Workbook.DpiY)
                                     );
                                 }
                             }
@@ -1182,20 +1290,20 @@ namespace ClosedXML.Excel
             }
         }
 
-        private static Int32 ConvertFromEnglishMetricUnits(long emu, float resolution)
+        private static Int32 ConvertFromEnglishMetricUnits(long emu, double resolution)
         {
             return Convert.ToInt32(emu * resolution / 914400);
         }
 
-        private static XLMarker LoadMarker(IXLWorksheet ws, Xdr.MarkerType marker)
+        private static XLMarker LoadMarker(XLWorksheet ws, Xdr.MarkerType marker)
         {
             var row = Math.Min(XLHelper.MaxRowNumber, Math.Max(1, Convert.ToInt32(marker.RowId.InnerText) + 1));
             var column = Math.Min(XLHelper.MaxColumnNumber, Math.Max(1, Convert.ToInt32(marker.ColumnId.InnerText) + 1));
             return new XLMarker(
                 ws.Cell(row, column),
                 new Point(
-                    ConvertFromEnglishMetricUnits(Convert.ToInt32(marker.ColumnOffset.InnerText), GraphicsUtils.Graphics.DpiX),
-                    ConvertFromEnglishMetricUnits(Convert.ToInt32(marker.RowOffset.InnerText), GraphicsUtils.Graphics.DpiY)
+                    ConvertFromEnglishMetricUnits(Convert.ToInt32(marker.ColumnOffset.InnerText), ws.Workbook.DpiX),
+                    ConvertFromEnglishMetricUnits(Convert.ToInt32(marker.RowOffset.InnerText), ws.Workbook.DpiY)
                 )
             );
         }
@@ -1242,33 +1350,17 @@ namespace ClosedXML.Excel
             return name.Replace("_x000a_", Environment.NewLine).Replace("_x005f_x000a_", "_x000a_");
         }
 
-        // This may be part of XLHelper or XLColor
-        // Leaving it here for now. Can't decide what to call it and where to put it.
-        private XLColor ExtractColor(String color)
-        {
-            if (color.IndexOf("[") >= 0)
-            {
-                int start = color.IndexOf("[") + 1;
-                int end = color.IndexOf("]", start);
-                return XLColor.FromIndex(Int32.Parse(color.Substring(start, end - start)));
-            }
-            else
-            {
-                return XLColor.FromHtml(color);
-            }
-        }
-
         private void LoadColorsAndLines<T>(IXLDrawing<T> drawing, XElement shape)
         {
             var strokeColor = shape.Attribute("strokecolor");
-            if (strokeColor != null) drawing.Style.ColorsAndLines.LineColor = ExtractColor(strokeColor.Value);
+            if (strokeColor != null) drawing.Style.ColorsAndLines.LineColor = XLColor.FromVmlColor(strokeColor.Value);
 
             var strokeWeight = shape.Attribute("strokeweight");
             if (strokeWeight != null && TryGetPtValue(strokeWeight.Value, out var lineWeight))
                 drawing.Style.ColorsAndLines.LineWeight = lineWeight;
 
             var fillColor = shape.Attribute("fillcolor");
-            if (fillColor != null && !fillColor.Value.ToLower().Contains("infobackground")) drawing.Style.ColorsAndLines.FillColor = ExtractColor(fillColor.Value);
+            if (fillColor != null) drawing.Style.ColorsAndLines.FillColor = XLColor.FromVmlColor(fillColor.Value);
 
             var fill = shape.Elements().FirstOrDefault(e => e.Name.LocalName == "fill");
             if (fill != null)
@@ -1675,6 +1767,7 @@ namespace ClosedXML.Excel
             }
 
             var xlCell = ws.Cell(in cellAddress);
+            var dataType = cell.DataType?.Value ?? CellValues.Number;
 
             if (styleList.TryGetValue(styleIndex, out IXLStyle style))
             {
@@ -1685,225 +1778,201 @@ namespace ClosedXML.Excel
                 ApplyStyle(xlCell, styleIndex, s, fills, borders, fonts, numberingFormats);
             }
 
-            if (cell.CellFormula?.SharedIndex != null && cell.CellFormula?.Reference != null)
+            if (cell.ShowPhonetic is not null && cell.ShowPhonetic.Value)
+                xlCell.ShowPhonetic = true;
+
+            if (cell.CellMetaIndex is not null)
+                xlCell.CellMetaIndex = cell.CellMetaIndex.Value;
+
+            if (cell.ValueMetaIndex is not null)
+                xlCell.ValueMetaIndex = cell.ValueMetaIndex.Value;
+
+            var cellFormula = cell.CellFormula;
+            if (cellFormula is not null)
             {
-                String formula;
-                if (cell.CellFormula.FormulaType != null && cell.CellFormula.FormulaType == CellFormulaValues.Array)
-                    formula = "{" + cell.CellFormula.Text + "}";
-                else
-                    formula = cell.CellFormula.Text;
-
-                // Parent cell of shared formulas
-                // Child cells will use this shared index to set its R1C1 style formula
-                xlCell.FormulaReference = ws.Range(cell.CellFormula.Reference.Value).RangeAddress;
-
-                xlCell.FormulaA1 = formula;
-                sharedFormulasR1C1.Add(cell.CellFormula.SharedIndex.Value, xlCell.FormulaR1C1);
-
-                if (cell.DataType != null)
+                // bx attribute of cell formula is not ever used, per MS-OI29500 2.1.620
+                var formulaType = cellFormula.FormulaType?.Value ?? CellFormulaValues.Normal;
+                if (formulaType == CellFormulaValues.Normal)
                 {
-                    switch (cell.DataType.Value)
+                    xlCell.Formula = XLCellFormula.NormalA1(cellFormula.Text);
+                }
+                else if (formulaType == CellFormulaValues.Array && cellFormula.Reference is not null) // Child cells of an array may have array type, but not ref, that is reserved for master cell
+                {
+                    var aca = cellFormula.AlwaysCalculateArray?.Value ?? false;
+
+                    var range = XLSheetRange.Parse(cellFormula.Reference);
+                    var arrayFormula = XLCellFormula.Array(cellFormula.Text, range, aca);
+
+                    // Because cells are read from top-to-bottom, from left-to-right, none of child cells have
+                    // a formula yet. Also, Excel doesn't allow change of array data, only through parent formula.
+                    for (var col = range.FirstPoint.Column; col <= range.LastPoint.Column; ++col)
                     {
-                        case CellValues.Boolean:
-                            xlCell.SetDataTypeFast(XLDataType.Boolean);
-                            break;
-
-                        case CellValues.Number:
-                            xlCell.SetDataTypeFast(XLDataType.Number);
-                            break;
-
-                        case CellValues.Date:
-                            xlCell.SetDataTypeFast(XLDataType.DateTime);
-                            break;
-
-                        case CellValues.InlineString:
-                        case CellValues.SharedString:
-                        case CellValues.String:
-                            xlCell.SetDataTypeFast(XLDataType.Text);
-                            break;
+                        for (var row = range.FirstPoint.Row; row <= range.LastPoint.Row; ++row)
+                        {
+                            ws.Cell(row, col).Formula = arrayFormula;
+                        }
                     }
+                }
+                else if (formulaType == CellFormulaValues.Shared && cellFormula.SharedIndex is not null)
+                {
+                    // Shared formulas are rather limited in use and parsing, even by Excel
+                    // https://stackoverflow.com/questions/54654993. Therefore we accept them,
+                    // but don't output them. Shared formula is created, when user in Excel
+                    // takes a supported formula and drags it to more cells.
+                    var sharedIndex = cellFormula.SharedIndex.Value;
+                    if (!sharedFormulasR1C1.TryGetValue(sharedIndex, out var sharedR1C1Formula))
+                    {
+                        // Spec: The first formula in a group of shared formulas is saved
+                        // in the f element.This is considered the 'master' formula cell.
+                        var formula = XLCellFormula.NormalA1(cellFormula.Text);
+                        xlCell.Formula = formula;
+
+                        // The key reason why Excel hates shared formulas is likely relative addressing and the messy situation it creates
+                        var xlCellSheetPoint = new XLSheetPoint(cellAddress.RowNumber, cellAddress.ColumnNumber);
+                        var formulaR1C1 = formula.GetFormulaR1C1(xlCellSheetPoint);
+                        sharedFormulasR1C1.Add(cellFormula.SharedIndex.Value, formulaR1C1);
+                    }
+                    else
+                    {
+                        // Spec: The formula expression for a cell that is specified to be part of a shared formula
+                        // (and is not the master) shall be ignored, and the master formula shall override.
+                        xlCell.FormulaR1C1 = sharedR1C1Formula;
+                    }
+                }
+                else if (formulaType == CellFormulaValues.DataTable && cellFormula.Reference is not null)
+                {
+                    var range = XLSheetRange.Parse(cellFormula.Reference);
+                    var is2D = cellFormula.DataTable2D?.Value ?? false;
+                    var input1Deleted = cellFormula.Input1Deleted?.Value ?? false;
+                    var input1 = XLSheetPoint.Parse(cellFormula.R1);
+                    if (is2D)
+                    {
+                        // Input 2 is only used for 2D tables
+                        var input2Deleted = cellFormula.Input2Deleted?.Value ?? false;
+                        var input2 = XLSheetPoint.Parse(cellFormula.R2);
+                        xlCell.Formula = XLCellFormula.DataTable2D(range, input1, input1Deleted, input2, input2Deleted);
+                    }
+                    else
+                    {
+                        var isRowDataTable = cellFormula.DataTableRow?.Value ?? false;
+                        xlCell.Formula = XLCellFormula.DataTable1D(range, input1, input1Deleted, isRowDataTable);
+                    }
+                }
+
+                // If the cell doesn't contain value, we should invalidate it, otherwise rely on the stored value.
+                // The value is likely more reliable. It should be set when cellFormula.CalculateCell is set or
+                // when value is missing.
+                if (cell.CellValue?.Text is null)
+                {
+                    xlCell.InvalidateFormula();
                 }
             }
-            else if (cell.CellFormula != null)
+            // Unified code to load value. Value can be empty and only type specified (e.g. when formula doesn't save values)
+            // String type is only for formulas, while shared string/inline string/date is only for pure cell values.
+            var cellValue = cell.CellValue;
+            if (dataType == CellValues.Number)
             {
-                if (cell.CellFormula.SharedIndex != null)
-                    xlCell.FormulaR1C1 = sharedFormulasR1C1[cell.CellFormula.SharedIndex.Value];
-                else if (!String.IsNullOrWhiteSpace(cell.CellFormula.Text))
+                // XLCell is by default blank, so no need to set it.
+                if (cellValue is not null && cellValue.TryGetDouble(out var number))
                 {
-                    String formula;
-                    if (cell.CellFormula.FormulaType != null && cell.CellFormula.FormulaType == CellFormulaValues.Array)
-                        formula = "{" + cell.CellFormula.Text + "}";
-                    else
-                        formula = cell.CellFormula.Text;
-
-                    xlCell.FormulaA1 = formula;
-                }
-
-                if (cell.CellFormula.Reference != null)
-                {
-                    foreach (var childCell in ws.Range(cell.CellFormula.Reference.Value).Cells(c => c.FormulaReference == null || !c.HasFormula))
+                    var numberDataType = GetNumberDataType(xlCell.StyleValue.NumberFormat);
+                    var cellNumber = numberDataType switch
                     {
-                        if (childCell.FormulaReference == null)
-                            childCell.FormulaReference = ws.Range(cell.CellFormula.Reference.Value).RangeAddress;
-
-                        if (!childCell.HasFormula)
-                            childCell.FormulaA1 = xlCell.FormulaA1;
-                    }
-                }
-
-                if (cell.DataType != null)
-                {
-                    switch (cell.DataType.Value)
-                    {
-                        case CellValues.Boolean:
-                            xlCell.SetDataTypeFast(XLDataType.Boolean);
-                            break;
-
-                        case CellValues.Number:
-                            xlCell.SetDataTypeFast(XLDataType.Number);
-                            break;
-
-                        case CellValues.Date:
-                            xlCell.SetDataTypeFast(XLDataType.DateTime);
-                            break;
-
-                        case CellValues.InlineString:
-                        case CellValues.SharedString:
-                        case CellValues.String:
-                            xlCell.SetDataTypeFast(XLDataType.Text);
-                            break;
-                    }
+                        XLDataType.DateTime => XLCellValue.FromSerialDateTime(number),
+                        XLDataType.TimeSpan => XLCellValue.FromSerialTimeSpan(number),
+                        _ => number // Normal number
+                    };
+                    xlCell.SetOnlyValue(cellNumber);
                 }
             }
-            else if (cell.DataType != null)
+            else if (dataType == CellValues.SharedString)
             {
-                if (cell.DataType == CellValues.InlineString)
+                if (cellValue is not null
+                    && Int32.TryParse(cellValue.Text, XLHelper.NumberStyle, XLHelper.ParseCulture, out Int32 sharedStringId)
+                    && sharedStringId >= 0 && sharedStringId < sharedStrings.Length)
                 {
-                    xlCell.SetDataTypeFast(XLDataType.Text);
-                    xlCell.ShareString = false;
+                    xlCell.SharedStringId = sharedStringId;
+                    var sharedString = sharedStrings[sharedStringId];
 
-                    if (cell.InlineString != null)
-                    {
-                        if (cell.InlineString.Text != null)
-                            xlCell.SetInternalCellValueString(cell.InlineString.Text.Text.FixNewLines());
-                        else
-                            ParseCellValue(cell.InlineString, xlCell);
-                    }
-                    else
-                        xlCell.SetInternalCellValueString(String.Empty);
-                }
-                else if (cell.DataType == CellValues.SharedString)
-                {
-                    xlCell.SetDataTypeFast(XLDataType.Text);
-
-                    if (cell.CellValue != null
-                        && Int32.TryParse(cell.CellValue.Text, XLHelper.NumberStyle, XLHelper.ParseCulture, out Int32 sharedStringId)
-                        && sharedStringId >= 0 && sharedStringId < sharedStrings.Length)
-                    {
-                        xlCell.SharedStringId = sharedStringId;
-                        var sharedString = sharedStrings[sharedStringId];
-                        ParseCellValue(sharedString, xlCell);
-                    }
-                    else
-                        xlCell.SetInternalCellValueString(String.Empty);
-                }
-                else if (cell.DataType == CellValues.String)
-                {
-                    xlCell.SetDataTypeFast(XLDataType.Text);
-
-                    if (!String.IsNullOrEmpty(cell.CellValue?.Text))
-                        xlCell.SetInternalCellValueString(cell.CellValue.Text);
-                    else
-                        xlCell.SetInternalCellValueString(String.Empty);
-                }
-                else if (cell.DataType == CellValues.Date)
-                {
-                    xlCell.SetDataTypeFast(XLDataType.DateTime);
-
-                    if (cell.CellValue != null && !String.IsNullOrWhiteSpace(cell.CellValue.Text))
-                        xlCell.SetInternalCellValueString(Double.Parse(cell.CellValue.Text, XLHelper.NumberStyle, XLHelper.ParseCulture).ToInvariantString());
-                }
-                else if (cell.DataType == CellValues.Boolean)
-                {
-                    xlCell.SetDataTypeFast(XLDataType.Boolean);
-                    if (cell.CellValue != null)
-                        xlCell.SetInternalCellValueString(cell.CellValue.Text);
-                }
-                else if (cell.DataType == CellValues.Number)
-                {
-                    if (s == null)
-                        xlCell.SetDataTypeFast(XLDataType.Number);
-                    else
-                        xlCell.DataType = GetDataTypeFromCell(xlCell.StyleValue.NumberFormat);
-
-                    if (cell.CellValue != null && !String.IsNullOrWhiteSpace(cell.CellValue.Text))
-                        xlCell.SetInternalCellValueString(Double.Parse(cell.CellValue.Text, XLHelper.NumberStyle, XLHelper.ParseCulture).ToInvariantString());
-                }
-            }
-            else if (cell.CellValue != null)
-            {
-                if (s == null)
-                {
-                    xlCell.SetDataTypeFast(XLDataType.Number);
+                    SetCellText(xlCell, sharedString);
                 }
                 else
+                    xlCell.SetOnlyValue(String.Empty);
+            }
+            else if (dataType == CellValues.String) // A plain string that is a result of a formula calculation
+            {
+                xlCell.SetOnlyValue(cellValue?.Text ?? String.Empty);
+            }
+            else if (dataType == CellValues.Boolean)
+            {
+                if (cellValue is not null)
                 {
-                    xlCell.DataType = GetDataTypeFromCell(xlCell.StyleValue.NumberFormat);
-
-                    if (!String.IsNullOrWhiteSpace(cell.CellValue.Text))
-                        xlCell.SetInternalCellValueString(Double.Parse(cell.CellValue.Text, CultureInfo.InvariantCulture).ToInvariantString());
-
-                    var numberFormatId = ((CellFormat)(s.CellFormats).ElementAt(styleIndex)).NumberFormatId;
-
-                    if (numberFormatId?.HasValue ?? false)
-                    {
-                        var format = s.NumberingFormats?
-                            .Cast<NumberingFormat>()
-                            .Where(nf => nf.NumberFormatId.Value == numberFormatId)
-                            .Select(nf => nf.FormatCode.Value)
-                            .FirstOrDefault();
-
-                        if (format == null)
-                            xlCell.InnerStyle.NumberFormat.NumberFormatId = Int32.Parse(numberFormatId);
-                        else
-                            xlCell.InnerStyle.NumberFormat.Format = format;
-                    }
+                    var isTrue = string.Equals(cellValue.Text, "1", StringComparison.Ordinal) ||
+                                 string.Equals(cellValue.Text, "TRUE", StringComparison.OrdinalIgnoreCase);
+                    xlCell.SetOnlyValue(isTrue);
                 }
             }
-
-            if (xlCell.HasFormula)
+            else if (dataType == CellValues.InlineString)
             {
-                if (cell.CellValue != null)
-                    xlCell.SetInternalCellValueString(cell.CellValue.Text);
-
-                xlCell.NeedsRecalculation = (xlCell.CachedValue == null);
+                xlCell.ShareString = false;
+                if (cell.InlineString != null)
+                {
+                    if (cell.InlineString.Text != null)
+                        xlCell.SetOnlyValue(cell.InlineString.Text.Text.FixNewLines());
+                    else
+                        SetCellText(xlCell, cell.InlineString);
+                }
+                else
+                    xlCell.SetOnlyValue(String.Empty);
+            }
+            else if (dataType == CellValues.Error)
+            {
+                if (cellValue is not null && XLErrorParser.TryParseError(cellValue.InnerText, out var error))
+                    xlCell.SetOnlyValue(error);
+            }
+            else if (dataType == CellValues.Date)
+            {
+                // Technically, cell can contain date as ISO8601 string, but not rarely used due
+                // to inconsistencies between ISO and serial date time representation.
+                if (cellValue is not null)
+                {
+                    var date = DateTime.ParseExact(cellValue.Text, DateCellFormats,
+                        XLHelper.ParseCulture,
+                        DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowTrailingWhite);
+                    xlCell.SetOnlyValue(date);
+                }
             }
 
             if (Use1904DateSystem && xlCell.DataType == XLDataType.DateTime)
             {
                 // Internally ClosedXML stores cells as standard 1900-based style
                 // so if a workbook is in 1904-format, we do that adjustment here and when saving.
-                xlCell.SetValue(xlCell.GetDateTime().AddDays(1462));
+                xlCell.SetOnlyValue(xlCell.GetDateTime().AddDays(1462));
             }
 
             if (!styleList.ContainsKey(styleIndex))
                 styleList.Add(styleIndex, xlCell.Style);
         }
 
+        private static readonly string[] DateCellFormats =
+        {
+            "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fff", // Format accepted by OpenXML SDK
+            "yyyy-MM-ddTHH:mm", "yyyy-MM-dd" // Formats accepted by Excel.
+        };
+
         /// <summary>
         /// Parses the cell value for normal or rich text
         /// Input element should either be a shared string or inline string
         /// </summary>
-        /// <param name="element">The element (either a shared string or inline string)</param>
         /// <param name="xlCell">The cell.</param>
-        private void ParseCellValue(RstType element, XLCell xlCell)
+        /// <param name="element">The element (either a shared string or inline string)</param>
+        private void SetCellText(XLCell xlCell, RstType element)
         {
             var runs = element.Elements<Run>();
-            var phoneticRuns = element.Elements<PhoneticRun>();
-            var phoneticProperties = element.Elements<PhoneticProperties>();
-            Boolean hasRuns = false;
+            var hasRuns = false;
             foreach (Run run in runs)
             {
+                hasRuns = true;
                 var runProperties = run.RunProperties;
                 String text = run.Text.InnerText.FixNewLines();
 
@@ -1912,17 +1981,19 @@ namespace ClosedXML.Excel
                 else
                 {
                     var rt = xlCell.GetRichText().AddText(text);
+                    var fontScheme = runProperties.Elements<FontScheme>().FirstOrDefault();
+                    if (fontScheme != null && fontScheme.Val is not null)
+                        rt.SetFontScheme(fontScheme.Val.Value.ToClosedXml());
+
                     LoadFont(runProperties, rt);
                 }
-                if (!hasRuns)
-                    hasRuns = true;
             }
 
             if (!hasRuns)
-                xlCell.SetInternalCellValueString(XmlEncoder.DecodeString(element.Text.InnerText));
+                xlCell.SetOnlyValue(XmlEncoder.DecodeString(element.Text.InnerText));
 
-            #region Load PhoneticProperties
-
+            // Load phonetic properties
+            var phoneticProperties = element.Elements<PhoneticProperties>();
             var pp = phoneticProperties.FirstOrDefault();
             if (pp != null)
             {
@@ -1934,17 +2005,13 @@ namespace ClosedXML.Excel
                 LoadFont(pp, xlCell.GetRichText().Phonetics);
             }
 
-            #endregion Load PhoneticProperties
-
-            #region Load Phonetic Runs
-
+            // Load phonetic runs
+            var phoneticRuns = element.Elements<PhoneticRun>();
             foreach (PhoneticRun pr in phoneticRuns)
             {
                 xlCell.GetRichText().Phonetics.Add(pr.Text.InnerText.FixNewLines(), (Int32)pr.BaseTextStartIndex.Value,
                                               (Int32)pr.EndingBaseIndex.Value);
             }
-
-            #endregion Load Phonetic Runs
         }
 
         private void LoadNumberFormat(NumberingFormat nfSource, IXLNumberFormat nf)
@@ -2095,6 +2162,9 @@ namespace ClosedXML.Excel
                 xlRow.Loading = false;
             }
 
+            if (row.DyDescent != null)
+                xlRow.DyDescent = row.DyDescent.Value;
+
             if (row.Hidden != null && row.Hidden)
                 xlRow.Hide();
 
@@ -2103,6 +2173,9 @@ namespace ClosedXML.Excel
 
             if (row.OutlineLevel != null && row.OutlineLevel > 0)
                 xlRow.OutlineLevel = row.OutlineLevel;
+
+            if (row.ShowPhonetic != null && row.ShowPhonetic.Value)
+                xlRow.ShowPhonetic = true;
 
             if (row.CustomFormat != null)
             {
@@ -2132,7 +2205,7 @@ namespace ClosedXML.Excel
                 columns.Elements<Column>().FirstOrDefault(c => c.Max == XLHelper.MaxColumnNumber);
 
             if (wsDefaultColumn != null && wsDefaultColumn.Width != null)
-                ws.ColumnWidth = wsDefaultColumn.Width - ColumnWidthOffset;
+                ws.ColumnWidth = wsDefaultColumn.Width - XLConstants.ColumnWidthOffset;
 
             Int32 styleIndexDefault = wsDefaultColumn != null && wsDefaultColumn.Style != null
                                           ? Int32.Parse(wsDefaultColumn.Style.InnerText)
@@ -2148,7 +2221,7 @@ namespace ClosedXML.Excel
                 var xlColumns = (XLColumns)ws.Columns(col.Min, col.Max);
                 if (col.Width != null)
                 {
-                    Double width = col.Width - ColumnWidthOffset;
+                    Double width = col.Width - XLConstants.ColumnWidthOffset;
                     //if (width < 0) width = 0;
                     xlColumns.Width = width;
                 }
@@ -2179,26 +2252,24 @@ namespace ClosedXML.Excel
             }
         }
 
-        private static XLDataType GetDataTypeFromCell(XLNumberFormatValue numberFormat)
+
+        private static XLDataType GetNumberDataType(XLNumberFormatValue numberFormat)
         {
             var numberFormatId = numberFormat.NumberFormatId;
             if (numberFormatId == 46U)
                 return XLDataType.TimeSpan;
-            else if ((numberFormatId >= 14 && numberFormatId <= 22) ||
+
+            if ((numberFormatId >= 14 && numberFormatId <= 22) ||
                      (numberFormatId >= 45 && numberFormatId <= 47))
                 return XLDataType.DateTime;
-            else if (numberFormatId == 49)
-                return XLDataType.Text;
-            else
+
+            if (!String.IsNullOrWhiteSpace(numberFormat.Format))
             {
-                if (!String.IsNullOrWhiteSpace(numberFormat.Format))
-                {
-                    var dataType = GetDataTypeFromFormat(numberFormat.Format);
-                    return dataType.HasValue ? dataType.Value : XLDataType.Number;
-                }
-                else
-                    return XLDataType.Number;
+                var dataType = GetDataTypeFromFormat(numberFormat.Format);
+                return dataType ?? XLDataType.Number;
             }
+
+            return XLDataType.Number;
         }
 
         private static XLDataType? GetDataTypeFromFormat(String format)
@@ -2255,6 +2326,11 @@ namespace ClosedXML.Excel
                     foreach (var filter in filterColumn.CustomFilters.OfType<CustomFilter>())
                     {
                         var xlFilter = new XLFilter { Connector = connector };
+                        if (filter.Operator != null)
+                            xlFilter.Operator = filter.Operator.Value.ToClosedXml();
+                        else
+                            xlFilter.Operator = XLFilterOperator.Equal;
+
                         if (isText)
                         {
                             // TODO: Treat text BETWEEN functions better
@@ -2262,30 +2338,31 @@ namespace ClosedXML.Excel
                             {
                                 var value = filter.Val.Value.Substring(1, filter.Val.Value.Length - 2);
                                 xlFilter.Value = filter.Val.Value;
-                                xlFilter.Condition = s => XLFilterColumn.ContainsFunction(value, s);
+                                xlFilter.Condition = xlFilter.Operator == XLFilterOperator.NotEqual
+                                    ? s => !XLFilterColumn.ContainsFunction(value, s)
+                                    : s => XLFilterColumn.ContainsFunction(value, s);
                             }
                             else if (filter.Val.Value.StartsWith("*"))
                             {
                                 var value = filter.Val.Value.Substring(1);
                                 xlFilter.Value = filter.Val.Value;
-                                xlFilter.Condition = s => XLFilterColumn.EndsWithFunction(value, s);
+                                xlFilter.Condition = xlFilter.Operator == XLFilterOperator.NotEqual
+                                    ? s => !XLFilterColumn.EndsWithFunction(value, s)
+                                    : s => XLFilterColumn.EndsWithFunction(value, s);
                             }
                             else if (filter.Val.Value.EndsWith("*"))
                             {
                                 var value = filter.Val.Value.Substring(0, filter.Val.Value.Length - 1);
                                 xlFilter.Value = filter.Val.Value;
-                                xlFilter.Condition = s => XLFilterColumn.BeginsWithFunction(value, s);
+                                xlFilter.Condition = xlFilter.Operator == XLFilterOperator.NotEqual
+                                    ? s => !XLFilterColumn.BeginsWithFunction(value, s)
+                                    : s => XLFilterColumn.BeginsWithFunction(value, s);
                             }
                             else
                                 xlFilter.Value = filter.Val.Value;
                         }
                         else
                             xlFilter.Value = Double.Parse(filter.Val.Value, CultureInfo.InvariantCulture);
-
-                        if (filter.Operator != null)
-                            xlFilter.Operator = filter.Operator.Value.ToClosedXml();
-                        else
-                            xlFilter.Operator = XLFilterOperator.Equal;
 
                         // Unhandled instances - we should actually improve this
                         if (xlFilter.Condition == null)
@@ -2715,7 +2792,7 @@ namespace ClosedXML.Excel
                 if (OpenXmlHelper.GetBooleanValueAsBool(slg.Last, false)) xlSparklineGroup.ShowMarkers |= XLSparklineMarkers.LastPoint;
                 if (OpenXmlHelper.GetBooleanValueAsBool(slg.Negative, false)) xlSparklineGroup.ShowMarkers |= XLSparklineMarkers.NegativePoints;
 
-                if (slg.AxisColor != null) xlSparklineGroup.HorizontalAxis.Color = ExtractColor(slg.AxisColor.Rgb.Value);
+                if (slg.AxisColor != null) xlSparklineGroup.HorizontalAxis.Color = XLColor.FromHtml(slg.AxisColor.Rgb.Value);
                 if (slg.DisplayXAxis != null) xlSparklineGroup.HorizontalAxis.IsVisible = slg.DisplayXAxis;
                 if (slg.RightToLeft != null) xlSparklineGroup.HorizontalAxis.RightToLeft = slg.RightToLeft;
 
@@ -3039,13 +3116,28 @@ namespace ClosedXML.Excel
         }
 
         private void ApplyStyle(IXLStylized xlStylized, Int32 styleIndex, Stylesheet s, Fills fills, Borders borders,
+            Fonts fonts, NumberingFormats numberingFormats)
+        {
+            var xlStyleKey = XLStyle.Default.Key;
+            LoadStyle(ref xlStyleKey, styleIndex, s, fills, borders, fonts, numberingFormats);
+
+            // When loading columns we must propagate style to each column but not deeper. In other cases we do not propagate at all.
+            if (xlStylized is IXLColumns columns)
+            {
+                columns.Cast<XLColumn>().ForEach(col => col.InnerStyle = new XLStyle(col, xlStyleKey));
+            }
+            else
+            {
+                xlStylized.InnerStyle = new XLStyle(xlStylized, xlStyleKey);
+            }
+        }
+
+        private void LoadStyle(ref XLStyleKey xlStyle, Int32 styleIndex, Stylesheet s, Fills fills, Borders borders,
                                 Fonts fonts, NumberingFormats numberingFormats)
         {
-            if (s == null) return; //No Stylesheet, no Styles
+            if (s == null || s.CellFormats is null) return; //No Stylesheet, no Styles
 
             var cellFormat = (CellFormat)s.CellFormats.ElementAt(styleIndex);
-
-            var xlStyle = XLStyle.Default.Key;
 
             xlStyle.IncludeQuotePrefix = OpenXmlHelper.GetBooleanValueAsBool(cellFormat.QuotePrefix, false);
 
@@ -3072,9 +3164,10 @@ namespace ClosedXML.Excel
                 var fill = (Fill)fills.ElementAt((Int32)cellFormat.FillId.Value);
                 if (fill.PatternFill != null)
                 {
-                    LoadFill(fill, xlStylized.InnerStyle.Fill, differentialFillFormat: false);
+                    var xlFill = new XLFill();
+                    LoadFill(fill, xlFill, differentialFillFormat: false);
+                    xlStyle.Fill = xlFill.Key;
                 }
-                xlStyle.Fill = (xlStylized.InnerStyle as XLStyle).Value.Key.Fill;
             }
 
             var alignment = cellFormat.Alignment;
@@ -3097,7 +3190,7 @@ namespace ClosedXML.Excel
                 if (alignment.ShrinkToFit != null)
                     xlAlignment.ShrinkToFit = alignment.ShrinkToFit;
                 if (alignment.TextRotation != null)
-                    xlAlignment.TextRotation = (Int32)alignment.TextRotation.Value;
+                    xlAlignment.TextRotation = OpenXmlHelper.GetClosedXmlTextRotation(alignment);
                 if (alignment.Vertical != null)
                     xlAlignment.Vertical = alignment.Vertical.Value.ToClosedXml();
                 if (alignment.WrapText != null)
@@ -3241,12 +3334,6 @@ namespace ClosedXML.Excel
                     xlNumberFormat.NumberFormatId = (Int32)numberFormatId.Value;
                 xlStyle.NumberFormat = xlNumberFormat;
             }
-
-            //When loading columns we must propagate style to each column but not deeper. In other cases we do not propagate at all.
-            if (xlStylized is IXLColumns columns)
-                columns.Cast<XLColumn>().ForEach(col => col.InnerStyle = new XLStyle(col, xlStyle));
-            else
-                xlStylized.InnerStyle = new XLStyle(xlStylized, xlStyle);
         }
 
         private static Boolean UInt32HasValue(UInt32Value value)

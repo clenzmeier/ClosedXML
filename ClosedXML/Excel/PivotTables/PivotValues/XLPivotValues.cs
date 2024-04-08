@@ -1,3 +1,5 @@
+#nullable disable
+
 // Keep this file CodeMaid organised and cleaned
 using System;
 using System.Collections;
@@ -8,10 +10,10 @@ namespace ClosedXML.Excel
 {
     internal class XLPivotValues : IXLPivotValues
     {
-        private readonly IXLPivotTable _pivotTable;
+        private readonly XLPivotTable _pivotTable;
         private readonly Dictionary<String, IXLPivotValue> _pivotValues = new Dictionary<string, IXLPivotValue>(StringComparer.OrdinalIgnoreCase);
 
-        internal XLPivotValues(IXLPivotTable pivotTable)
+        internal XLPivotValues(XLPivotTable pivotTable)
         {
             this._pivotTable = pivotTable;
         }
@@ -23,7 +25,7 @@ namespace ClosedXML.Excel
 
         public IXLPivotValue Add(String sourceName, String customName)
         {
-            if (sourceName != XLConstants.PivotTable.ValuesSentinalLabel && !this._pivotTable.SourceRangeFieldsAvailable.Contains(sourceName))
+            if (sourceName != XLConstants.PivotTable.ValuesSentinalLabel && !_pivotTable.PivotCache.SourceRangeFields.Contains(sourceName))
                 throw new ArgumentOutOfRangeException(nameof(sourceName), String.Format("The column '{0}' does not appear in the source range.", sourceName));
 
             var pivotValue = new XLPivotValue(sourceName) { CustomName = customName };
@@ -40,19 +42,19 @@ namespace ClosedXML.Excel
             _pivotValues.Clear();
         }
 
-        public Boolean Contains(String sourceName)
+        public Boolean Contains(String customName)
         {
-            return _pivotValues.ContainsKey(sourceName);
+            return _pivotValues.ContainsKey(customName);
         }
 
         public Boolean Contains(IXLPivotValue pivotValue)
         {
-            return _pivotValues.ContainsKey(pivotValue.SourceName);
+            return _pivotValues.ContainsKey(pivotValue.CustomName);
         }
 
-        public IXLPivotValue Get(String sourceName)
+        public IXLPivotValue Get(String customName)
         {
-            return _pivotValues[sourceName];
+            return _pivotValues[customName];
         }
 
         public IXLPivotValue Get(Int32 index)
@@ -70,23 +72,23 @@ namespace ClosedXML.Excel
             return GetEnumerator();
         }
 
-        public Int32 IndexOf(String sourceName)
+        public Int32 IndexOf(String customName)
         {
-            var selectedItem = _pivotValues.Select((item, index) => new { Item = item, Position = index }).FirstOrDefault(i => i.Item.Key == sourceName);
+            var selectedItem = _pivotValues.Select((item, index) => new { Item = item, Position = index }).FirstOrDefault(i => i.Item.Key == customName);
             if (selectedItem == null)
-                throw new ArgumentNullException(nameof(sourceName), "Invalid field name.");
+                throw new ArgumentNullException(nameof(customName), "Invalid field name.");
 
             return selectedItem.Position;
         }
 
         public Int32 IndexOf(IXLPivotValue pivotValue)
         {
-            return IndexOf(pivotValue.SourceName);
+            return IndexOf(pivotValue.CustomName);
         }
 
-        public void Remove(String sourceName)
+        public void Remove(String customName)
         {
-            _pivotValues.Remove(sourceName);
+            _pivotValues.Remove(customName);
         }
     }
 }

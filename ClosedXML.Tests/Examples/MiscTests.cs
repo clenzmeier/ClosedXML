@@ -52,7 +52,7 @@ namespace ClosedXML.Tests.Examples
         [Test]
         public void CellValues()
         {
-            TestHelper.RunTestExample<CellValues>(@"Misc\CellValues.xlsx");
+            TestHelper.RunTestExample<CellValues>(@"Misc\CellValues.xlsx", true);
         }
 
         [Test]
@@ -77,12 +77,6 @@ namespace ClosedXML.Tests.Examples
         public void DataTypes()
         {
             TestHelper.RunTestExample<DataTypes>(@"Misc\DataTypes.xlsx");
-        }
-
-        [Test]
-        public void DataTypesUnderDifferentCulture()
-        {
-            TestHelper.RunTestExample<DataTypesUnderDifferentCulture>(@"Misc\DataTypesUnderDifferentCulture.xlsx");
         }
 
         [Test]

@@ -1,4 +1,5 @@
 ﻿using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 using System;
 using System.Linq;
@@ -121,30 +122,30 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 var a4 = sheet.Cell("A4");
                 a4.FormulaA1 = "=COUNTBLANK(A1:A3)";
 
-                var res1 = a4.Value;
-                sheet.Row(2).InsertRowsAbove(2);
-                var res2 = a4.Value;
+                Assert.AreEqual(3, a4.Value);
 
-                Assert.AreEqual(3, res1);
-                Assert.AreEqual(5, res2);
+                sheet.Row(2).InsertRowsAbove(2);
+
+                Assert.AreEqual(5, sheet.Cell("A6").Value);
             }
         }
 
         [Test]
-        public void DeleteRowInvalidatesValues()
+        public void DeleteRowModifiesFormulaAndInvalidatesValues()
         {
             using (var wb = new XLWorkbook())
             {
                 var sheet = wb.Worksheets.Add("TestSheet");
-                var a4 = sheet.Cell("A4");
-                a4.FormulaA1 = "=COUNTBLANK(A1:A3)";
+                var original = sheet.Cell("A4");
+                original.FormulaA1 = "=COUNTBLANK(A1:A3)";
 
-                var res1 = a4.Value;
+                Assert.AreEqual(3, original.Value);
+
                 sheet.Row(2).Delete();
-                var res2 = a4.Value;
 
-                Assert.AreEqual(3, res1);
-                Assert.AreEqual(2, res2);
+                var shifted = sheet.Cell("A3");
+                Assert.AreEqual("COUNTBLANK(A1:A2)", shifted.FormulaA1);
+                Assert.AreEqual(2, shifted.Value);
             }
         }
 
@@ -304,33 +305,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 sheet1_a1.FormulaA1 = "Sheet2!A1";
                 sheet2_a1.Value = "TestValue";
 
-                var val1 = sheet1_a1.Value;
+                var valueBeforeDeletion = sheet1_a1.Value;
                 sheet2.Delete();
-                var getValue = new TestDelegate(() => { var val2 = sheet1_a1.Value; });
+                var valueAfterDeletion = sheet1_a1.Value;
 
-                Assert.AreEqual("TestValue", val1.ToString());
-                Assert.Throws(typeof(ArgumentOutOfRangeException), getValue);
-            }
-        }
-
-        [Test]
-        public void TestValueCellsCachedValue()
-        {
-            using (var wb = new XLWorkbook())
-            {
-                var sheet = wb.Worksheets.Add("TestSheet");
-                var cell = sheet.Cell(1, 1);
-
-                var date = new DateTime(2018, 4, 19); ;
-                cell.Value = date;
-
-                Assert.AreEqual(XLDataType.DateTime, cell.DataType);
-                Assert.AreEqual(date, cell.CachedValue);
-
-                cell.DataType = XLDataType.Number;
-
-                Assert.AreEqual(XLDataType.Number, cell.DataType);
-                Assert.AreEqual(date.ToOADate(), cell.CachedValue);
+                Assert.AreEqual("TestValue", valueBeforeDeletion);
+                Assert.AreEqual(XLError.CellReference, valueAfterDeletion);
             }
         }
 
@@ -353,38 +333,26 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
                 Assert.AreEqual(11, ws.Evaluate("LEN(B2)"));
 
-                Assert.Throws<ArgumentOutOfRangeException>(() => wb.RecalculateAllFormulas());
+                Assert.Throws(Is.TypeOf<NotImplementedException>().And.Message.EqualTo("References from other files are not yet implemented."), () => wb.RecalculateAllFormulas());
             }
         }
 
         [Test]
-        public void ChangingDataTypeChangesCachedValue()
+        public void ChangingValueChangesCachedValue()
         {
             using (var wb = new XLWorkbook())
             {
                 var ws = wb.AddWorksheet("Test");
-                ws.Cell(1, 1).Value = new DateTime(2019, 1, 1, 14, 0, 0);
-                ws.Cell(1, 2).Value = new DateTime(2019, 1, 1, 17, 45, 0);
-                var cell = ws.Cell(1, 3);
-                cell.FormulaA1 = "=B1-A1";
-                cell.Style.DateFormat.Format = "hh:mm";
+                var cell = ws.Cell(1, 1);
 
-                Assert.IsNull(cell.CachedValue);
+                cell.Value = "Hello";
+                Assert.AreEqual("Hello", cell.CachedValue);
 
-                double value = (double)cell.Value;
-                Assert.AreEqual(value, cell.CachedValue);
+                cell.Value = 74.0;
+                Assert.AreEqual(74.0, cell.CachedValue);
 
-                cell.DataType = XLDataType.DateTime;
-                Assert.AreEqual(DateTime.FromOADate(value), cell.CachedValue);
-                Assert.AreEqual("03:45", cell.GetFormattedString());
-
-                cell.DataType = XLDataType.Number;
-                Assert.AreEqual(value, (double)cell.CachedValue, 1e-10);
-                Assert.AreEqual("0.15625", cell.GetFormattedString());
-
-                cell.DataType = XLDataType.TimeSpan;
-                Assert.AreEqual(TimeSpan.FromDays(value), (TimeSpan)cell.CachedValue);
-                Assert.AreEqual("03:45:00", cell.GetFormattedString()); // I think the seconds in this string is due to a shortcoming in the ExcelNumberFormat library
+                cell.Value = new DateTime(2019, 1, 1, 14, 0, 0);
+                Assert.AreEqual(new DateTime(2019, 1, 1, 14, 0, 0), cell.CachedValue);
             }
         }
     }

@@ -1,5 +1,5 @@
 using ClosedXML.Excel;
-using ClosedXML.Excel.CalcEngine.Exceptions;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 using System;
 using System.Linq;
@@ -98,10 +98,10 @@ namespace ClosedXML.Tests.Excel
                 ws = wb.AddWorksheet("Sheet2");
 
                 ws.Cell("A1").FormulaA1 = "=SUM(Sheet1!A1:Sheet2!A50)";
-                Assert.That(() => ws.Cell("A1").Value, Throws.InstanceOf<ArgumentOutOfRangeException>());
+                Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A1").Value);
 
-                ws.Cell("B1").FormulaA1 = "=SUM(Sheet1!A1:UnknownSheet!A50)";
-                Assert.That(() => ws.Cell("B1").Value, Throws.InstanceOf<ArgumentOutOfRangeException>());
+                ws.Cell("B1").FormulaA1 = "=SUM(UnknownSheet!A50)";
+                Assert.AreEqual(XLError.CellReference, ws.Cell("B1").Value);
             }
         }
 
@@ -112,7 +112,6 @@ namespace ClosedXML.Tests.Excel
             {
                 var ws = wb.AddWorksheet("Sheet1");
                 ws.Cell("A1").Value = new DateTime(2016, 1, 1);
-                ws.Cell("A1").DataType = XLDataType.DateTime;
 
                 ws.Cell("A2").FormulaA1 = @"=IF(A1 = """", ""A"", ""B"")";
                 var actual = ws.Cell("A2").Value;
@@ -176,15 +175,29 @@ namespace ClosedXML.Tests.Excel
         }
 
         [Test]
+        public void UnimplementedStandardFunctionsAreEvaluatedToNameNotFoundError()
+        {
+            // RTD will never be implemented
+            var actual = XLWorkbook.EvaluateExpr("RTD(\"MyRTDServerProdID\",\"MyServer\",\"RaceNum\",\"RunnerID\",\"StatType\")");
+            Assert.AreEqual(XLError.NameNotRecognized, actual);
+        }
+
+        [Test]
         public void FormulasWithErrors()
         {
-            Assert.Throws<CellReferenceException>(() => XLWorkbook.EvaluateExpr("YEAR(#REF!)"));
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr("YEAR(#VALUE!)"));
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr("YEAR(#DIV/0!)"));
-            Assert.Throws<NameNotRecognizedException>(() => XLWorkbook.EvaluateExpr("YEAR(#NAME?)"));
-            Assert.Throws<NoValueAvailableException>(() => XLWorkbook.EvaluateExpr("YEAR(#N/A)"));
-            Assert.Throws<NullValueException>(() => XLWorkbook.EvaluateExpr("YEAR(#NULL!)"));
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr("YEAR(#NUM!)"));
+            Assert.AreEqual(XLError.CellReference, XLWorkbook.EvaluateExpr("YEAR(#REF!)"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("YEAR(#VALUE!)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("YEAR(#DIV/0!)"));
+            Assert.AreEqual(XLError.NameNotRecognized, XLWorkbook.EvaluateExpr("YEAR(#NAME?)"));
+            Assert.AreEqual(XLError.NoValueAvailable, XLWorkbook.EvaluateExpr("YEAR(#N/A)"));
+            Assert.AreEqual(XLError.NullValue, XLWorkbook.EvaluateExpr("YEAR(#NULL!)"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("YEAR(#NUM!)"));
+        }
+
+        [Test]
+        public void LegacyFunctionPropagateErrorWithoutException()
+        {
+            Assert.AreEqual(XLError.NameNotRecognized, XLWorkbook.EvaluateExpr("SIN(YEAR(#NAME?))+1"));
         }
 
         [Test]
@@ -192,15 +205,15 @@ namespace ClosedXML.Tests.Excel
         {
             using (var wb = new XLWorkbook())
             {
-                var ws1 = wb.AddWorksheet("Sheet C CÄ");
-                var ws2 = wb.AddWorksheet("ÖC");
+                var ws1 = wb.AddWorksheet("Sheet C CÃ„");
+                var ws2 = wb.AddWorksheet("Ã–C");
                 var ws3 = wb.AddWorksheet("Sheet3");
 
                 ws1.FirstCell().SetValue(100);
                 ws2.FirstCell().SetValue(50);
 
-                ws3.FirstCell().FormulaA1 = "='Sheet C CÄ'!A1";
-                ws3.FirstCell().CellBelow().FormulaA1 = "ÖC!A1";
+                ws3.FirstCell().FormulaA1 = "='Sheet C CÃ„'!A1";
+                ws3.FirstCell().CellBelow().FormulaA1 = "Ã–C!A1";
 
                 Assert.AreEqual(100, ws3.FirstCell().Value);
                 Assert.AreEqual(50, ws3.FirstCell().CellBelow().Value);

@@ -14,21 +14,23 @@ namespace ClosedXML.Excel
                 action(item);
         }
 
-        public static Type GetItemType(this IEnumerable source)
+        public static Type? GetItemType(this IEnumerable source)
         {
-            return GetGenericArgument(source?.GetType());
+            return GetGenericArgument(source.GetType());
 
-            Type GetGenericArgument(Type collectionType)
+            Type? GetGenericArgument(Type collectionType)
             {
-                if (collectionType == null)
-                    return null;
-
                 var ienumerable = collectionType.GetInterfaces()
                     .SingleOrDefault(i => i.GetGenericArguments().Length == 1 &&
                                           i.Name == "IEnumerable`1");
 
                 return ienumerable?.GetGenericArguments()?.FirstOrDefault();
             }
+        }
+
+        public static HashSet<T> ToHashSet<T>(this IEnumerable<T> source)
+        {
+            return new HashSet<T>(source);
         }
 
         public static Boolean HasDuplicates<T>(this IEnumerable<T> source)

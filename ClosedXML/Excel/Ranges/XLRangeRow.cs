@@ -8,16 +8,18 @@ namespace ClosedXML.Excel
         #region Constructor
 
         /// <summary>
-        /// The direct contructor should only be used in <see cref="XLWorksheet.RangeFactory"/>.
+        /// The direct constructor should only be used in <see cref="XLWorksheet.RangeFactory"/>.
         /// </summary>
         public XLRangeRow(XLRangeParameters rangeParameters)
-            : base(rangeParameters.RangeAddress, (rangeParameters.DefaultStyle as XLStyle).Value)
+            : base(rangeParameters.RangeAddress, ((XLStyle)rangeParameters.DefaultStyle).Value)
         {
         }
 
         #endregion Constructor
 
         #region IXLRangeRow Members
+
+        IXLCells IXLRangeRow.Cells(string cellsInRow) => Cells(cellsInRow);
 
         public IXLCell Cell(int column)
         {
@@ -59,7 +61,7 @@ namespace ClosedXML.Excel
             return InsertColumnsBefore(numberOfColumns, expandRange).Cells();
         }
 
-        public override IXLCells Cells(string cellsInRow)
+        public override XLCells Cells(string cellsInRow)
         {
             var retVal = new XLCells(false, XLCellsUsedOptions.AllContents);
             var rangePairs = cellsInRow.Split(',');
@@ -95,9 +97,9 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        public new IXLRangeRow CopyTo(IXLCell target)
+        public IXLRangeRow CopyTo(IXLCell target)
         {
-            base.CopyTo(target);
+            base.CopyTo((XLCell)target);
 
             int lastRowNumber = target.Address.RowNumber + RowCount() - 1;
             if (lastRowNumber > XLHelper.MaxRowNumber)
@@ -170,12 +172,6 @@ namespace ClosedXML.Excel
             return retVal;
         }
 
-        public IXLRangeRow SetDataType(XLDataType dataType)
-        {
-            DataType = dataType;
-            return this;
-        }
-
         public IXLRow WorksheetRow()
         {
             return Worksheet.Row(RangeAddress.FirstAddress.RowNumber);
@@ -228,7 +224,7 @@ namespace ClosedXML.Excel
             {
                 var thisCell = (XLCell)Cell(e.ElementNumber);
                 var otherCell = (XLCell)otherRow.Cell(e.ElementNumber);
-                int comparison = 0;
+                int comparison;
                 bool thisCellIsBlank = thisCell.IsEmpty();
                 bool otherCellIsBlank = otherCell.IsEmpty();
                 if (e.IgnoreBlanks && (thisCellIsBlank || otherCellIsBlank))
@@ -245,66 +241,42 @@ namespace ClosedXML.Excel
                 }
                 else
                 {
-                    object thisCellValue;
-                    object otherCellValue;
-                    switch (thisCell.DataType)
+                    if (thisCell.DataType == otherCell.DataType)
                     {
-                        case XLDataType.Text:
-                            thisCellValue = !string.IsNullOrWhiteSpace(thisCell.FormulaA1)
-                                                ? thisCell.Value
-                                                : thisCell.InnerText;
-                            break;
-
-                        case XLDataType.TimeSpan:
-                            thisCellValue = thisCell.GetTimeSpan();
-                            break;
-
-                        default:
-                            thisCellValue = Double.Parse(thisCell.InnerText, XLHelper.NumberStyle, XLHelper.ParseCulture);
-                            break;
-                    }
-
-                    switch (otherCell.DataType)
-                    {
-                        case XLDataType.Text:
-                            otherCellValue = !string.IsNullOrWhiteSpace(otherCell.FormulaA1)
-                                                ? otherCell.Value
-                                                : otherCell.InnerText;
-                            break;
-
-                        case XLDataType.TimeSpan:
-                            otherCellValue = otherCell.GetTimeSpan();
-                            break;
-
-                        default:
-                            otherCellValue = Double.Parse(otherCell.InnerText, XLHelper.NumberStyle, XLHelper.ParseCulture);
-                            break;
-                    }
-
-                    bool comparisonMade = false;
-                    if (thisCellValue.GetType() == otherCellValue.GetType())
-                    {
-                        if (thisCellValue is string)
+                        switch (thisCell.DataType)
                         {
-                            comparison = e.MatchCase
-                                             ? ((string)thisCellValue).CompareTo((string)otherCellValue)
-                                             : String.Compare((string)thisCellValue, (string)otherCellValue, true);
-                            comparisonMade = true;
-                        }
-                        else if (thisCellValue is IComparable)
-                        {
-                            comparison = ((IComparable)thisCellValue).CompareTo((IComparable)otherCellValue);
-                            comparisonMade = true;
+                            case XLDataType.Text:
+                                comparison = e.MatchCase
+                                                 ? thisCell.GetText().CompareTo(otherCell.GetText())
+                                                 : String.Compare(thisCell.GetText(), otherCell.GetText(), true);
+                                break;
+
+                            case XLDataType.TimeSpan:
+                                comparison = thisCell.GetTimeSpan().CompareTo(otherCell.GetTimeSpan());
+                                break;
+
+                            case XLDataType.DateTime:
+                                comparison = thisCell.GetDateTime().CompareTo(otherCell.GetDateTime());
+                                break;
+
+                            case XLDataType.Number:
+                                comparison = thisCell.GetDouble().CompareTo(otherCell.GetDouble());
+                                break;
+
+                            case XLDataType.Boolean:
+                                comparison = thisCell.GetBoolean().CompareTo(otherCell.GetBoolean());
+                                break;
+
+                            default:
+                                throw new NotImplementedException();
                         }
                     }
-
-                    if (!comparisonMade)
-                    {
-                        if (e.MatchCase)
-                            comparison = String.Compare(thisCell.GetString(), otherCell.GetString(), true);
-                        else
-                            comparison = thisCell.GetString().CompareTo(otherCell.GetString());
-                    }
+                    else if (thisCell.Value.IsUnifiedNumber && otherCell.Value.IsUnifiedNumber)
+                        comparison = thisCell.Value.GetUnifiedNumber().CompareTo(otherCell.Value.GetUnifiedNumber());
+                    else if (e.MatchCase)
+                        comparison = String.Compare(thisCell.GetString(), otherCell.GetString(), true);
+                    else
+                        comparison = thisCell.GetString().CompareTo(otherCell.GetString());
                 }
 
                 if (comparison != 0)
@@ -381,13 +353,6 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public IXLRangeRow RowUsed(Boolean includeFormats)
-        {
-            return RowUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
-        }
 
         public IXLRangeRow RowUsed(XLCellsUsedOptions options = XLCellsUsedOptions.AllContents)
         {

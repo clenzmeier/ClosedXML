@@ -1,5 +1,6 @@
-﻿using System;
-using System.Text;
+#nullable disable
+
+using System;
 
 namespace ClosedXML.Excel.CalcEngine
 {

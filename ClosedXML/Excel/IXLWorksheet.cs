@@ -1,6 +1,8 @@
+#nullable disable
+
+using ClosedXML.Excel.CalcEngine.Exceptions;
 using ClosedXML.Excel.Drawings;
 using System;
-using System.Drawing;
 using System.IO;
 
 namespace ClosedXML.Excel
@@ -51,18 +53,15 @@ namespace ClosedXML.Excel
         IXLRow FirstRow();
 
         /// <summary>
-        /// Gets the first row of the worksheet that contains a cell with a value.
+        /// Gets the first non-empty row of the worksheet that contains a cell with a value.
         /// <para>Formatted empty cells do not count.</para>
         /// </summary>
         IXLRow FirstRowUsed();
 
         /// <summary>
-        /// Gets the first row of the worksheet that contains a cell with a value.
+        /// Gets the first non-empty row of the worksheet that contains a cell with a value.
         /// </summary>
-        /// <param name="includeFormats">If set to <c>true</c> formatted empty cells will count as used.</param>
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLRow FirstRowUsed(Boolean includeFormats);
-
+        /// <param name="options">The options to determine whether a cell is used.</param>
         IXLRow FirstRowUsed(XLCellsUsedOptions options);
 
         /// <summary>
@@ -71,17 +70,14 @@ namespace ClosedXML.Excel
         IXLRow LastRow();
 
         /// <summary>
-        /// Gets the last row of the worksheet that contains a cell with a value.
+        /// Gets the last non-empty row of the worksheet that contains a cell with a value.
         /// </summary>
         IXLRow LastRowUsed();
 
         /// <summary>
-        /// Gets the last row of the worksheet that contains a cell with a value.
+        /// Gets the last non-empty row of the worksheet that contains a cell with a value.
         /// </summary>
-        /// <param name="includeFormats">If set to <c>true</c> formatted empty cells will count as used.</param>
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLRow LastRowUsed(Boolean includeFormats);
-
+        /// <param name="options">The options to determine whether a cell is used.</param>
         IXLRow LastRowUsed(XLCellsUsedOptions options);
 
         /// <summary>
@@ -90,17 +86,14 @@ namespace ClosedXML.Excel
         IXLColumn FirstColumn();
 
         /// <summary>
-        /// Gets the first column of the worksheet that contains a cell with a value.
+        /// Gets the first non-empty column of the worksheet that contains a cell with a value.
         /// </summary>
         IXLColumn FirstColumnUsed();
 
         /// <summary>
-        /// Gets the first column of the worksheet that contains a cell with a value.
+        /// Gets the first non-empty column of the worksheet that contains a cell with a value.
         /// </summary>
-        /// <param name="includeFormats">If set to <c>true</c> formatted empty cells will count as used.</param>
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLColumn FirstColumnUsed(Boolean includeFormats);
-
+        /// <param name="options">The options to determine whether a cell is used.</param>
         IXLColumn FirstColumnUsed(XLCellsUsedOptions options);
 
         /// <summary>
@@ -109,17 +102,14 @@ namespace ClosedXML.Excel
         IXLColumn LastColumn();
 
         /// <summary>
-        /// Gets the last column of the worksheet that contains a cell with a value.
+        /// Gets the last non-empty column of the worksheet that contains a cell with a value.
         /// </summary>
         IXLColumn LastColumnUsed();
 
         /// <summary>
-        /// Gets the last column of the worksheet that contains a cell with a value.
+        /// Gets the last non-empty column of the worksheet that contains a cell with a value.
         /// </summary>
-        /// <param name="includeFormats">If set to <c>true</c> formatted empty cells will count as used.</param>
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLColumn LastColumnUsed(Boolean includeFormats);
-
+        /// <param name="options">The options to determine whether a cell is used.</param>
         IXLColumn LastColumnUsed(XLCellsUsedOptions options);
 
         /// <summary>
@@ -165,7 +155,6 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="firstRow">The first row to return.</param>
         /// <param name="lastRow">The last row to return.</param>
-        /// <returns></returns>
         IXLRows Rows(Int32 firstRow, Int32 lastRow);
 
         /// <summary>
@@ -339,21 +328,23 @@ namespace ClosedXML.Excel
         /// Copies the
         /// </summary>
         /// <param name="newSheetName"></param>
-        /// <returns></returns>
         IXLWorksheet CopyTo(String newSheetName);
 
         IXLWorksheet CopyTo(String newSheetName, Int32 position);
 
         IXLWorksheet CopyTo(XLWorkbook workbook);
 
+        /// <summary>
+        /// Copy a worksheet from this workbook to a different workbook as a new sheet.
+        /// </summary>
+        /// <param name="workbook">Workbook into which copy this sheet.</param>
+        /// <param name="newSheetName">Name of new sheet in the <paramref name="workbook"/> where will the data be copied. Sheet will be in the last position.</param>
+        /// <returns>Newly created sheet in the <paramref name="workbook"/>.</returns>
         IXLWorksheet CopyTo(XLWorkbook workbook, String newSheetName);
 
         IXLWorksheet CopyTo(XLWorkbook workbook, String newSheetName, Int32 position);
 
         IXLRange RangeUsed();
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLRange RangeUsed(bool includeFormats);
 
         IXLRange RangeUsed(XLCellsUsedOptions options);
 
@@ -429,15 +420,9 @@ namespace ClosedXML.Excel
 
         IXLAutoFilter AutoFilter { get; }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLRows RowsUsed(Boolean includeFormats, Func<IXLRow, Boolean> predicate = null);
-
         IXLRows RowsUsed(XLCellsUsedOptions options = XLCellsUsedOptions.AllContents, Func<IXLRow, Boolean> predicate = null);
 
         IXLRows RowsUsed(Func<IXLRow, Boolean> predicate);
-
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        IXLColumns ColumnsUsed(Boolean includeFormats, Func<IXLColumn, Boolean> predicate = null);
 
         IXLColumns ColumnsUsed(XLCellsUsedOptions options = XLCellsUsedOptions.AllContents, Func<IXLColumn, Boolean> predicate = null);
 
@@ -453,7 +438,13 @@ namespace ClosedXML.Excel
 
         IXLCell ActiveCell { get; set; }
 
-        Object Evaluate(String expression);
+        /// <summary>
+        /// Evaluate an formula and return a result.
+        /// </summary>
+        /// <param name="expression">Formula to evaluate.</param>
+        /// <param name="formulaAddress">A cell address that is used to provide context for formula calculation (mostly implicit intersection).</param>
+        /// <exception cref="MissingContextException">If <paramref name="formulaAddress"/> was needed for some part of calculation.</exception>
+        XLCellValue Evaluate(String expression, string formulaAddress = null);
 
         /// <summary>
         /// Force recalculation of all cell formulas.
@@ -473,10 +464,6 @@ namespace ClosedXML.Excel
         IXLPicture AddPicture(Stream stream, XLPictureFormat format);
 
         IXLPicture AddPicture(Stream stream, XLPictureFormat format, String name);
-
-        IXLPicture AddPicture(Bitmap bitmap);
-
-        IXLPicture AddPicture(Bitmap bitmap, String name);
 
         IXLPicture AddPicture(String imageFile);
 

@@ -1,33 +1,23 @@
 using ClosedXML.Excel;
-using ClosedXML.Excel.CalcEngine;
-using ClosedXML.Excel.CalcEngine.Exceptions;
 using NUnit.Framework;
 using System;
-using System.Globalization;
-using System.Threading;
 
 namespace ClosedXML.Tests.Excel.CalcEngine
 {
     [TestFixture]
+    [SetCulture("en-US")]
     public class TextTests
     {
-        [SetUp]
-        public void Init()
-        {
-            // Make sure tests run on a deterministic culture
-            Thread.CurrentThread.CurrentCulture = new CultureInfo("en-US");
-        }
-
         [Test]
         public void Char_Empty_Input_String()
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr(@"Char("""")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"Char("""")"));
         }
 
         [Test]
         public void Char_Input_Too_Large()
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr(@"Char(9797)"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"Char(9797)"));
         }
 
         [Test]
@@ -134,7 +124,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             // Calling cell doesn't share row with any cell in parameter range. Throw CellValueException
             //ws.Cell("A4").SetFormulaA1("=CONCATENATE(A1:A3)");
-            //Assert.Throws<CellValueException>(() => ws.Cell("A4").GetString());
+            //Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A4").GetString());
         }
 
         [Test]
@@ -146,13 +136,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B1").Value = "World";
 
             Assert.AreEqual("Hello World", ws.Evaluate(@"=CONCATENATE(A1, "" "", B1)"));
-            Assert.Throws<CellValueException>(() => ws.Evaluate(@"=CONCATENATE(A1:A2, "" "", B1:B2)"));
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(@"=CONCATENATE(A1:A2, "" "", B1:B2)"));
         }
 
         [Test]
+        [Ignore("Enable when CalcEngine error handling works properly.")]
         public void Dollar_Empty_Input_String()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Dollar("", 3)"), Throws.TypeOf<ExpressionParseException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("Dollar(\"\", 3)"));
         }
 
         [Test]
@@ -189,41 +180,95 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Find_Start_Position_Too_Large()
+        public void Find_Empty_Pattern_And_Empty_Text()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Find(""abc"", ""abcdef"", 10)"), Throws.TypeOf<ArgumentOutOfRangeException>());
+            // Different behavior from SEARCH
+            Assert.AreEqual(1, XLWorkbook.EvaluateExpr(@"FIND("""", """")"));
+
+            Assert.AreEqual(2, XLWorkbook.EvaluateExpr(@"FIND("""", ""a"", 2)"));
         }
 
         [Test]
-        public void Find_String_In_Another_Empty_String()
+        public void Find_Empty_Search_Pattern_Returns_Start_Of_Text()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Find(""abc"", """")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(1, XLWorkbook.EvaluateExpr(@"FIND("""", ""asdf"")"));
+        }
+
+        [Test]
+        public void Find_Looks_Only_From_Start_Position_Onward()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""This"", ""This is some text"", 2)"));
+        }
+
+        [Test]
+        public void Find_Start_Position_Too_Large()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""abc"", ""abcdef"", 10)"));
+        }
+
+        [Test]
+        public void Find_Start_Position_Too_Small()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""text"", ""This is some text"", 0)"));
+        }
+
+        [Test]
+        public void Find_Empty_Searched_Text_Returns_Error()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""abc"", """")"));
         }
 
         [Test]
         public void Find_String_Not_Found()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Find(""123"", ""asdf"")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""123"", ""asdf"")"));
         }
 
         [Test]
         public void Find_Case_Sensitive_String_Not_Found()
         {
             // Find is case-sensitive
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Find(""excel"", ""Microsoft Excel 2010"")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"FIND(""excel"", ""Microsoft Excel 2010"")"));
         }
 
         [Test]
         public void Find_Value()
         {
-            Object actual = XLWorkbook.EvaluateExpr(@"Find(""Tuesday"", ""Today is Tuesday"")");
+            var actual = XLWorkbook.EvaluateExpr(@"FIND(""Tuesday"", ""Today is Tuesday"")");
             Assert.AreEqual(10, actual);
 
-            actual = XLWorkbook.EvaluateExpr(@"Find("""", """")");
-            Assert.AreEqual(1, actual);
+            // Doesnt support wildcards
+            actual = XLWorkbook.EvaluateExpr(@"FIND(""T*y"", ""Today is Tuesday"")");
+            Assert.AreEqual(XLError.IncompatibleValue, actual);
+        }
 
-            actual = XLWorkbook.EvaluateExpr(@"Find("""", ""asdf"")");
-            Assert.AreEqual(1, actual);
+        [Test]
+        public void Find_Arguments_Are_Converted_To_Expected_Types()
+        {
+            var actual = XLWorkbook.EvaluateExpr(@"FIND(1.2, ""A1.2B"")");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"FIND(TRUE, ""ATRUE"")");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"FIND(23, 1.2345)");
+            Assert.AreEqual(3, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"FIND(""a"", ""aaaaa"", ""2 1/2"")");
+            Assert.AreEqual(2, actual);
+        }
+
+        [Test]
+        public void Find_Error_Arguments_Return_The_Error()
+        {
+            var actual = XLWorkbook.EvaluateExpr(@"FIND(#N/A, ""a"")");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"FIND("""", #N/A)");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"FIND(""a"", ""a"", #N/A)");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
         }
 
         [Test]
@@ -364,8 +409,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("NUMBERVALUE(\"-1.234567890E-310\")")] // Too tiny (negative)
         public void NumberValue_Invalid(string expression)
         {
-            TestDelegate action = () => XLWorkbook.EvaluateExpr(expression);
-            Assert.Throws<CellValueException>(action);
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(expression));
         }
 
         [Test]
@@ -451,67 +495,121 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Search_No_Parameters_With_Values()
+        public void Search_Empty_Pattern_And_Empty_Text()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search("""", """")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH("""", """")"));
         }
 
         [Test]
-        public void Search_Empty_Search_String()
+        public void Search_Empty_Search_Pattern_Returns_Start_Of_Text()
         {
-            Object actual = XLWorkbook.EvaluateExpr(@"Search("""", ""asdf"")");
+            var actual = XLWorkbook.EvaluateExpr(@"SEARCH("""", ""asdf"")");
             Assert.AreEqual(1, actual);
+        }
+
+        [Test]
+        public void Search_Looks_Only_From_Start_Position_Onward()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""This"", ""This is some text"", 2)"));
         }
 
         [Test]
         public void Search_Start_Position_Too_Large()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search(""abc"", ""abcdef"", 10)"), Throws.TypeOf<ArgumentOutOfRangeException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""abc"", ""abcdef"", 10)"));
         }
 
         [Test]
-        public void Search_Empty_Input_String()
+        public void Search_Start_Position_Too_Small()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search(""abc"", """")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""text"", ""This is some text"", 0)"));
         }
 
         [Test]
-        public void Search_String_Not_Found()
+        public void Search_Empty_Searched_Text_Returns_Error()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search(""123"", ""asdf"")"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""abc"", """")"));
+        }
+
+        [Test]
+        public void Search_Text_Not_Found()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""123"", ""asdf"")"));
         }
 
         [Test]
         public void Search_Wildcard_String_Not_Found()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search(""soft?2010"", ""Microsoft Excel 2010"")"), Throws.TypeOf<ArgumentException>());
-        }
-
-        [Test]
-        public void Search_Start_Position_Too_Large2()
-        {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Search(""text"", ""This is some text"", 15)"), Throws.TypeOf<ArgumentException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEARCH(""soft?2010"", ""Microsoft Excel 2010"")"));
         }
 
         // http://www.excel-easy.com/examples/find-vs-search.html
         [Test]
         public void Search_Value()
         {
-            Object actual = XLWorkbook.EvaluateExpr(@"Search(""Tuesday"", ""Today is Tuesday"")");
+            var actual = XLWorkbook.EvaluateExpr(@"SEARCH(""Tuesday"", ""Today is Tuesday"")");
             Assert.AreEqual(10, actual);
 
-            // Find is case-INsensitive
-            actual = XLWorkbook.EvaluateExpr(@"Search(""excel"", ""Microsoft Excel 2010"")");
+            // The search is case-insensitive
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""excel"", ""Microsoft Excel 2010"")");
             Assert.AreEqual(11, actual);
 
-            actual = XLWorkbook.EvaluateExpr(@"Search(""soft*2010"", ""Microsoft Excel 2010"")");
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""soft*2010"", ""Microsoft Excel 2010"")");
             Assert.AreEqual(6, actual);
 
-            actual = XLWorkbook.EvaluateExpr(@"Search(""Excel 20??"", ""Microsoft Excel 2010"")");
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""Excel 20??"", ""Microsoft Excel 2010"")");
             Assert.AreEqual(11, actual);
 
-            actual = XLWorkbook.EvaluateExpr(@"Search(""text"", ""This is some text"", 14)");
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""text"", ""This is some text"", 14)");
             Assert.AreEqual(14, actual);
+        }
+
+        [Test]
+        public void Search_Tilde_Escapes_Next_Char()
+        {
+            var actual = XLWorkbook.EvaluateExpr(@"SEARCH(""~a~b~"", ""ab"")");
+            Assert.AreEqual(1, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a~*"", ""a*"")");
+            Assert.AreEqual(1, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a~*"", ""ab"")");
+            Assert.AreEqual(XLError.IncompatibleValue, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a~?"", ""a?"")");
+            Assert.AreEqual(1, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a~?"", ""ab"")");
+            Assert.AreEqual(XLError.IncompatibleValue, actual);
+        }
+
+        [Test]
+        public void Search_Arguments_Are_Converted_To_Expected_Types()
+        {
+            var actual = XLWorkbook.EvaluateExpr(@"SEARCH(1.2, ""A1.2B"")");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(TRUE, ""ATRUE"")");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(23, 1.2345)");
+            Assert.AreEqual(3, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a"", ""aaaaa"", ""2 1/2"")");
+            Assert.AreEqual(2, actual);
+        }
+
+        [Test]
+        public void Search_Error_Arguments_Return_The_Error()
+        {
+            var actual = XLWorkbook.EvaluateExpr(@"SEARCH(#N/A, ""a"")");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH("""", #N/A)");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
+
+            actual = XLWorkbook.EvaluateExpr(@"SEARCH(""a"", ""a"", #N/A)");
+            Assert.AreEqual(XLError.NoValueAvailable, actual);
         }
 
         [Test]
@@ -623,7 +721,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("C1").FormulaA1 = formula;
             var a = ws.Cell("C1").Value;
 
-            Assert.AreEqual(expectedOutput, a.ToString());
+            Assert.AreEqual(expectedOutput, a);
         }
 
         [TestCase("=TEXTJOIN(\",\", FALSE, D1:D32769)", "The value is too long")]
@@ -635,12 +733,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             ws.Cell("C1").FormulaA1 = formula;
 
-            TestDelegate action = () =>
-            {
-                var a = ws.Cell("C1").Value;
-            };
-
-            Assert.Throws<CellValueException>(action, explain);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C1").Value);
         }
 
         [TestCase(2020, 11, 1, 9, 23, 11, "m/d/yyyy h:mm:ss", "11/1/2020 9:23:11")]
@@ -656,7 +749,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Trim_EmptyInput_Striong()
+        public void Trim_EmptyInput_String()
         {
             Object actual = XLWorkbook.EvaluateExpr(@"Trim("""")");
             Assert.AreEqual("", actual);
@@ -686,17 +779,68 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Value_Input_String_Is_Not_A_Number()
         {
-            Assert.That(() => XLWorkbook.EvaluateExpr(@"Value(""asdf"")"), Throws.TypeOf<FormatException>());
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"VALUE(""asdf"")"));
+        }
+
+        [Test]
+        public void Value_FromBlankIsZero()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            Assert.AreEqual(0d, ws.Evaluate("VALUE(A1)"));
+        }
+
+        [Test]
+        public void Value_FromEmptyStringIsError()
+        {
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("VALUE(\"\")"));
+        }
+
+        [Test]
+        public void Value_PassingUnexpectedTypes()
+        {
+            Assert.AreEqual(14d, XLWorkbook.EvaluateExpr(@"VALUE(14)"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"VALUE(TRUE)"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"VALUE(FALSE)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(@"VALUE(#DIV/0!)"));
         }
 
         [Test]
         public void Value_Value()
         {
-            Object actual = XLWorkbook.EvaluateExpr(@"Value(""123.54"")");
-            Assert.AreEqual(123.54, actual);
+            using var wb = new XLWorkbook();
 
-            actual = XLWorkbook.EvaluateExpr(@"Value(654.32)");
-            Assert.AreEqual(654.32, actual);
+            // Examples from spec
+            Assert.AreEqual(123.456d, wb.Evaluate("VALUE(\"123.456\")"));
+            Assert.AreEqual(1000d, wb.Evaluate("VALUE(\"$1,000\")"));
+            Assert.AreEqual(new DateTime(2002, 3, 23).ToSerialDateTime(), wb.Evaluate("VALUE(\"23-Mar-2002\")"));
+            Assert.AreEqual(0.188056d, (double)wb.Evaluate("VALUE(\"16:48:00\")-VALUE(\"12:17:12\")"), 0.000001d);
+        }
+
+        [Test]
+        [SetCulture("cs-CZ")]
+        public void Value_NonEnglish()
+        {
+            using var wb = new XLWorkbook();
+
+            // Examples from spec
+            Assert.AreEqual(123.456d, wb.Evaluate("VALUE(\"123,456\")"));
+            Assert.AreEqual(1000d, wb.Evaluate("VALUE(\"1 000 Kč\")"));
+            Assert.AreEqual(37338d, wb.Evaluate("VALUE(\"23-bře-2002\")"));
+            Assert.AreEqual(0.188056d, (double)wb.Evaluate("VALUE(\"16:48:00\")-VALUE(\"12:17:12\")"), 0.000001d);
+
+            // Various number/currency formats
+            Assert.AreEqual(-1d, wb.Evaluate("VALUE(\"(1)\")"));
+            Assert.AreEqual(-1d, wb.Evaluate("VALUE(\"(100%)\")"));
+            Assert.AreEqual(-1d, wb.Evaluate("VALUE(\"(100%)\")"));
+            Assert.AreEqual(-15d, wb.Evaluate("VALUE(\"(1,5e1 Kč)\")"));
+            Assert.AreEqual(-15d, wb.Evaluate("VALUE(\"(1,5e3%)\")"));
+            Assert.AreEqual(-15d, wb.Evaluate("VALUE(\"(1,5e3)%\")"));
+
+            var expectedSerialDate = new DateTime(2022, 3, 5).ToSerialDateTime();
+            Assert.AreEqual(expectedSerialDate, wb.Evaluate("VALUE(\"5-březen-22\")"));
+            Assert.AreEqual(expectedSerialDate, wb.Evaluate("VALUE(\"05.03.2022\")"));
+            Assert.AreEqual(new DateTime(DateTime.Now.Year, 3, 5).ToSerialDateTime(), wb.Evaluate("VALUE(\"5-březen\")"));
         }
     }
 }

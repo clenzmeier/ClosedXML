@@ -101,7 +101,24 @@ namespace ClosedXML.Tests
             }
         }
 
-        public static void CreateAndCompare(Func<IXLWorkbook> workbookGenerator, string referenceResource, bool evaluateFormulae = false)
+        /// <summary>
+        /// Create a workbook and compare it with a saved resource.
+        /// </summary>
+        /// <param name="workbookGenerator">A function that gets an empty workbook and fills it with data.</param>
+        /// <param name="referenceResource">Reference workbook saved in resources</param>
+        /// <param name="evaluateFormulae">Should formulas of created workbook be evaluated and values saved?</param>
+        /// <param name="validate">Should the created workbook be validated during by OpenXmlSdk validator?</param>
+        public static void CreateAndCompare(Action<IXLWorkbook> workbookGenerator, string referenceResource, bool evaluateFormulae = false, bool validate = true)
+        {
+            CreateAndCompare(() =>
+            {
+                var wb = new XLWorkbook();
+                workbookGenerator(wb);
+                return wb;
+            }, referenceResource, evaluateFormulae, validate);
+        }
+
+        public static void CreateAndCompare(Func<IXLWorkbook> workbookGenerator, string referenceResource, bool evaluateFormulae = false, bool validate = true)
         {
             Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("en-US");
 
@@ -118,7 +135,7 @@ namespace ClosedXML.Tests
             var filePath2 = Path.Combine(directory, fileName);
 
             using (var wb = workbookGenerator.Invoke())
-                wb.SaveAs(filePath2, true, evaluateFormulae);
+                wb.SaveAs(filePath2, validate, evaluateFormulae);
 
             if (CompareWithResources)
             {
@@ -135,6 +152,45 @@ namespace ClosedXML.Tests
                     Assert.IsTrue(success, formattedMessage);
                 }
             }
+        }
+
+        /// <summary>
+        /// Load a file from the <paramref name="loadResourcePath"/>, modify it, save it through ClosedXML
+        /// and compare the saved file against the <paramref name="expectedOutputResourcePath"/>.
+        /// </summary>
+        /// <remarks>Useful for checking whether we can load data from Excel and save it while keeping various feature in the OpenXML intact.</remarks>
+        public static void LoadModifyAndCompare(string loadResourcePath, Action<XLWorkbook> modify, string expectedOutputResourcePath, bool evaluateFormulae = false, bool validate = true)
+        {
+            using var stream = GetStreamFromResource(GetResourcePath(loadResourcePath));
+            using var ms = new MemoryStream();
+            CreateAndCompare(() =>
+            {
+                var wb = new XLWorkbook(stream);
+                modify(wb);
+                wb.SaveAs(ms, validate);
+                return wb;
+            }, expectedOutputResourcePath, evaluateFormulae, validate);
+        }
+
+        /// <summary>
+        /// Load a file from the <paramref name="loadResourcePath"/>, save it through ClosedXML without modifications
+        /// and compare the saved file against the <paramref name="expectedOutputResourcePath"/>.
+        /// </summary>
+        /// <remarks>Useful for checking whether we can load data from Excel and save it while keeping various feature in the OpenXML intact.</remarks>
+        public static void LoadSaveAndCompare(string loadResourcePath, string expectedOutputResourcePath, bool evaluateFormulae = false, bool validate = true)
+        {
+            LoadModifyAndCompare(loadResourcePath, _ => { }, expectedOutputResourcePath, evaluateFormulae, validate);
+        }
+
+        /// <summary>
+        /// A testing method to load a workbook from resource and assert the state of the loaded workbook.
+        /// </summary>
+        public static void LoadAndAssert(Action<XLWorkbook> assertWorkbook, string loadResourcePath)
+        {
+            using var stream = GetStreamFromResource(GetResourcePath(loadResourcePath));
+            using var wb = new XLWorkbook(stream);
+
+            assertWorkbook(wb);
         }
 
         public static string GetResourcePath(string filePartName)

@@ -1,4 +1,6 @@
-﻿using ClosedXML.Excel.InsertData;
+#nullable disable
+
+using ClosedXML.Excel.InsertData;
 using ClosedXML.Extensions;
 using System;
 using System.Collections;
@@ -9,19 +11,13 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using ClosedXML.Graphics;
 
 namespace ClosedXML.Excel
 {
     [DebuggerDisplay("{Address}")]
-    internal class XLCell : XLStylizedBase, IXLCell, IXLStylized
+    internal sealed class XLCell : XLStylizedBase, IXLCell, IXLStylized
     {
-        public static readonly DateTime BaseDate = new DateTime(1899, 12, 30);
-
-        private static readonly Regex A1Regex = new Regex(
-            @"(?<=\W)(\$?[a-zA-Z]{1,3}\$?\d{1,7})(?=\W)" // A1
-            + @"|(?<=\W)(\$?\d{1,7}:\$?\d{1,7})(?=\W)" // 1:1
-            + @"|(?<=\W)(\$?[a-zA-Z]{1,3}:\$?[a-zA-Z]{1,3})(?=\W)", RegexOptions.Compiled); // A:A
-
         public static readonly Regex A1SimpleRegex = new Regex(
             //  @"(?<=\W)" // Start with non word
             @"(?<Reference>" // Start Group to pick
@@ -55,97 +51,250 @@ namespace ClosedXML.Excel
             @"(\$?[a-zA-Z]{1,3}:\$?[a-zA-Z]{1,3})" // A:A
             , RegexOptions.Compiled);
 
-        private static readonly Regex R1C1Regex = new Regex(
-            @"(?<=\W)([Rr](?:\[-?\d{0,7}\]|\d{0,7})?[Cc](?:\[-?\d{0,7}\]|\d{0,7})?)(?=\W)" // R1C1
-            + @"|(?<=\W)([Rr]\[?-?\d{0,7}\]?:[Rr]\[?-?\d{0,7}\]?)(?=\W)" // R:R
-            + @"|(?<=\W)([Cc]\[?-?\d{0,5}\]?:[Cc]\[?-?\d{0,5}\]?)(?=\W)", RegexOptions.Compiled); // C:C
-
         private static readonly Regex utfPattern = new Regex(@"(?<!_x005F)_x(?!005F)([0-9A-F]{4})_", RegexOptions.Compiled);
 
-        #region Fields
 
-        private string _cellValue = String.Empty;
+        private readonly XLCellsCollection _cellsCollection;
 
-        private XLComment _comment;
-        private XLDataType _dataType;
-        private XLHyperlink _hyperlink;
-        private XLRichText _richText;
+        private readonly int _rowNumber;
 
-        public bool SettingHyperlink;
-        internal int SharedStringId { get; set; }
-        private string _formulaA1;
-        private string _formulaR1C1;
+        private readonly int _columnNumber;
 
-        #endregion Fields
-
-        #region Constructor
-
-        internal XLCell(XLWorksheet worksheet, XLAddress address, XLStyleValue styleValue)
-            : base(styleValue)
+        internal XLCell(XLWorksheet worksheet, int row, int column)
         {
-            Address = address;
-            ShareString = true;
-            Worksheet = worksheet;
+            _cellsCollection = worksheet.Internals.CellsCollection;
+            _rowNumber = row;
+            _columnNumber = column;
         }
 
-        public XLCell(XLWorksheet worksheet, XLAddress address, IXLStyle style)
-            : this(worksheet, address, (style as XLStyle).Value)
+        internal XLCell(XLWorksheet worksheet, XLSheetPoint point) : this(worksheet, point.Row, point.Column)
         {
         }
 
-        public XLCell(XLWorksheet worksheet, XLAddress address)
-            : this(worksheet, address, XLStyle.Default.Value)
+        public XLWorksheet Worksheet => _cellsCollection.Worksheet;
+
+        public XLAddress Address => new(Worksheet, _rowNumber, _columnNumber, false, false);
+
+        internal XLSheetPoint SheetPoint => new(_rowNumber, _columnNumber);
+
+        #region Slice fields
+
+        /// <summary>
+        /// A flag indicating if a string should be stored in the shared table or inline.
+        /// </summary>
+        public bool ShareString
         {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].ShareString;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.ShareString != value)
+                {
+                    var modified = original;
+                    modified.ShareString = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
         }
 
-        #endregion Constructor
-
-        public XLWorksheet Worksheet { get; private set; }
-
-        private int _rowNumber;
-        private int _columnNumber;
-        private bool _fixedRow;
-        private bool _fixedCol;
-        private XLAddress _address;
-
-        public XLAddress Address
+        /// <summary>
+        /// Overriden <see cref="XLStylizedBase.StyleValue"/>, because we can't store the value
+        /// in the cell.
+        /// </summary>
+        internal override XLStyleValue StyleValue
         {
             get
             {
-                return _address;
+                var styleValue = _cellsCollection.StyleSlice[_rowNumber, _columnNumber];
+                if (styleValue is not null)
+                    return styleValue;
+
+                // If the slice doesn't contain any value, determine values by inheriting.
+                // Cells that lie on an intersection of a XLColumn and a XLRow have their
+                // style set when column/row is created to avoid problems with correct which
+                // style has precedence. I.e. set column blue, set row red => cell is red.
+                // Swap order the the cell is blue.
+                if (Worksheet.Internals.RowsCollection.TryGetValue(_rowNumber, out var row))
+                    return row.StyleValue;
+
+                if (Worksheet.Internals.ColumnsCollection.TryGetValue(_columnNumber, out var column))
+                    return column.StyleValue;
+
+                return Worksheet.StyleValue;
             }
-            internal set
-            {
-                if (value == null)
-                    return;
-                _address = value;
-                _rowNumber = value.RowNumber;
-                _columnNumber = value.ColumnNumber;
-                _fixedRow = value.FixedRow;
-                _fixedCol = value.FixedColumn;
-            }
+
+            private protected set => _cellsCollection.StyleSlice.Set(_rowNumber, _columnNumber, value);
         }
 
-        public string InnerText
+        internal int SharedStringId
         {
-            get
+            get => _cellsCollection.ValueSlice[_rowNumber, _columnNumber].SharedStringId;
+            set
             {
-                if (HasRichText)
-                    return _richText.ToString();
-
-                return string.Empty == _cellValue ? FormulaA1 : _cellValue;
+                ref readonly var original = ref _cellsCollection.ValueSlice[_rowNumber, _columnNumber];
+                if (original.SharedStringId != value)
+                {
+                    var modified = new XLValueSliceContent(original.Value, original.ModifiedAtVersion, value);
+                    _cellsCollection.ValueSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
             }
         }
+
+        private XLCellValue SliceCellValue
+        {
+            get => _cellsCollection.ValueSlice[_rowNumber, _columnNumber].Value;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.ValueSlice[_rowNumber, _columnNumber];
+                var modified = new XLValueSliceContent(value, original.ModifiedAtVersion, original.SharedStringId);
+                _cellsCollection.ValueSlice.Set(_rowNumber, _columnNumber, in modified);
+            }
+        }
+
+        private XLRichText SliceRichText
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].RichText;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.RichText != value)
+                {
+                    var modified = original;
+                    modified.RichText = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        private XLComment SliceComment
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].Comment;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.Comment != value)
+                {
+                    var modified = original;
+                    modified.Comment = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        private XLHyperlink SliceHyperlink
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].Hyperlink;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.Hyperlink != value)
+                {
+                    var modified = original;
+                    modified.Hyperlink = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        internal bool SettingHyperlink
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].SettingHyperlink;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.SettingHyperlink != value)
+                {
+                    var modified = original;
+                    modified.SettingHyperlink = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        internal UInt32? CellMetaIndex
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].CellMetaIndex;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.CellMetaIndex != value)
+                {
+                    var modified = original;
+                    modified.CellMetaIndex = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        internal UInt32? ValueMetaIndex
+        {
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].ValueMetaIndex;
+            set
+            {
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.ValueMetaIndex != value)
+                {
+                    var modified = original;
+                    modified.ValueMetaIndex = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A formula in the cell. Null, if cell doesn't contain formula.
+        /// </summary>
+        internal XLCellFormula Formula
+        {
+            get => _cellsCollection.FormulaSlice[_rowNumber, _columnNumber];
+            set
+            {
+                ref readonly var original = ref _cellsCollection.FormulaSlice[_rowNumber, _columnNumber];
+                if (original != value)
+                    _cellsCollection.FormulaSlice.Set(_rowNumber, _columnNumber, value);
+            }
+        }
+
+        /// <summary>
+        /// The value of <see cref="XLWorkbook.RecalculationCounter"/> that
+        /// workbook had at the moment of last value or formula change.
+        /// </summary>
+        internal long ModifiedAtVersion
+        {
+            get => _cellsCollection.ValueSlice[_rowNumber, _columnNumber].ModifiedAtVersion;
+            private set
+            {
+                ref readonly var original = ref _cellsCollection.ValueSlice[_rowNumber, _columnNumber];
+                var modified = new XLValueSliceContent(original.Value, value, original.SharedStringId);
+                _cellsCollection.ValueSlice.Set(_rowNumber, _columnNumber, in modified);
+            }
+        }
+
+        #endregion Slice fields
 
         internal XLComment GetComment()
         {
-            return _comment ?? CreateComment();
+            return SliceComment ?? CreateComment();
         }
 
         internal XLComment CreateComment(int? shapeId = null)
         {
-            _comment = new XLComment(this, shapeId: shapeId);
-            return _comment;
+            return SliceComment = new XLComment(this, shapeId: shapeId);
+        }
+
+        public XLRichText GetRichText()
+        {
+            return SliceRichText ?? CreateRichText();
+        }
+
+        public XLRichText CreateRichText()
+        {
+            var style = GetStyleForRead();
+            SliceRichText = Value.Type == XLDataType.Blank
+                ? new XLRichText(this, new XLFont(Style as XLStyle, style.Font))
+                : new XLRichText(this, GetFormattedString(), new XLFont(Style as XLStyle, style.Font));
+            SliceCellValue = SliceRichText.Text;
+            return SliceRichText;
         }
 
         #region IXLCell Members
@@ -165,29 +314,42 @@ namespace ClosedXML.Excel
             return AsRange();
         }
 
-        public IXLCell SetValue<T>(T value)
-        {
-            if (value is IEnumerable ie && !(value is string))
-            {
-                this.InsertData(ie);
-                return this;
-            }
-            else
-                return SetValue(value, setTableHeader: true, checkMergedRanges: true);
-        }
-
-        internal IXLCell SetValue<T>(T value, bool setTableHeader, bool checkMergedRanges)
+        internal IXLCell SetValue(XLCellValue value, bool setTableHeader, bool checkMergedRanges)
         {
             if (checkMergedRanges && IsInferiorMergedCell())
                 return this;
 
-            if (value == null)
-                return this.Clear(XLClearOptions.Contents);
+            switch (value.Type)
+            {
+                case XLDataType.DateTime:
+                    SetOnlyValue(value);
+                    SetDateTimeFormat(StyleValue, value.GetUnifiedNumber() % 1 == 0);
+                    break;
+                case XLDataType.TimeSpan:
+                    SetOnlyValue(value);
+                    SetTimeSpanFormat(StyleValue);
+                    break;
+                case XLDataType.Text:
+                    var text = value.GetText();
+                    if (text.Length > 0 && text[0] == '\'')
+                    {
+                        text = text.Substring(1);
+                        SetOnlyValue(text);
+                        Style.SetIncludeQuotePrefix();
+                    }
+                    else
+                        SetOnlyValue(value);
 
-            _richText = null;
-            _formulaA1 = String.Empty;
-            _formulaR1C1 = null;
-            cachedValue = null;
+                    if (text.AsSpan().Contains(Environment.NewLine.AsSpan(), StringComparison.Ordinal) && !StyleValue.Alignment.WrapText)
+                        Style.Alignment.WrapText = true;
+                    break;
+                default:
+                    SetOnlyValue(value);
+                    break;
+            }
+
+            SliceRichText = null;
+            FormulaA1 = null;
 
             if (setTableHeader)
             {
@@ -195,136 +357,237 @@ namespace ClosedXML.Excel
                 if (SetTableTotalsRowLabel(value)) return this;
             }
 
-            var style = GetStyleForRead();
-
-            // For SetValue<T> we set the cell value directly to the parameter
-            // as opposed to the other SetValue(object value) where we parse the string and try to decude the value
-            var tuple = SetKnownTypedValue(value, style, acceptString: true);
-            var parsedValue = tuple.Item1;
-            var parsed = tuple.Item2;
-
-            // If parsing was unsuccessful, we throw an ArgumentException
-            // because we are using SetValue<T> (typed).
-            // Only in SetValue(object value) to we try to fall back to a value of a different type
-            if (!parsed)
-                throw new ArgumentException($"Unable to set cell value to {value.ObjectToInvariantString()}");
-
-            SetInternalCellValueString(parsedValue, validate: true, parseToCachedValue: false);
-
             return this;
+
+            Boolean SetTableHeaderValue(XLCellValue newFieldName)
+            {
+                foreach (var table in Worksheet.Tables.Where(t => t.ShowHeaderRow))
+                {
+                    if (TryGetField(out var field, table, table.RangeAddress.FirstAddress.RowNumber))
+                    {
+                        field.Name = newFieldName.ToString(CultureInfo.CurrentCulture);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            Boolean SetTableTotalsRowLabel(XLCellValue value)
+            {
+                foreach (var table in Worksheet.Tables.Where(t => t.ShowTotalsRow))
+                {
+                    if (TryGetField(out var field, table, table.RangeAddress.LastAddress.RowNumber))
+                    {
+                        field.TotalsRowFunction = XLTotalsRowFunction.None;
+                        field.TotalsRowLabel = value.ToString(CultureInfo.CurrentCulture);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            Boolean TryGetField(out IXLTableField field, IXLTable table, int rowNumber)
+            {
+                var tableRange = table.RangeAddress;
+                var tableInTotalsRow = rowNumber == Address.RowNumber;
+                if (!tableInTotalsRow)
+                {
+                    field = null;
+                    return false;
+                }
+
+                var fieldIndex = Address.ColumnNumber - tableRange.FirstAddress.ColumnNumber;
+                var tableContainsCell = fieldIndex >= 0 && fieldIndex < tableRange.ColumnSpan;
+                if (!tableContainsCell)
+                {
+                    field = null;
+                    return false;
+                }
+                field = table.Field(fieldIndex);
+                return true;
+            }
         }
 
-        // TODO: Replace with (string, bool) ValueTuple later
-        private Tuple<string, bool> SetKnownTypedValue<T>(T value, XLStyleValue style, Boolean acceptString)
+        public Boolean GetBoolean() => Value.GetBoolean();
+
+        public Double GetDouble() => Value.GetNumber();
+
+        public string GetText() => Value.GetText();
+
+        public XLError GetError() => Value.GetError();
+
+        public DateTime GetDateTime() => Value.GetDateTime();
+
+        public TimeSpan GetTimeSpan() => Value.GetTimeSpan();
+
+        public Boolean TryGetValue<T>(out T value)
         {
-            string parsedValue;
-            bool parsed;
-            if (value is String && acceptString || value is char || value is Guid || value is Enum)
+            XLCellValue currentValue;
+            try
             {
-                parsedValue = value.ObjectToInvariantString();
-                _dataType = XLDataType.Text;
-                if (parsedValue.Contains(Environment.NewLine) && !style.Alignment.WrapText)
-                    Style.Alignment.WrapText = true;
-
-                parsed = true;
+                currentValue = Value;
             }
-            else if (value.Equals(DBNull.Value))
+            catch
             {
-                parsedValue = "";
-                _dataType = XLDataType.Text;
-                parsed = true;
-            }
-            else if (value is DateTime d && d >= BaseDate)
-            {
-                parsedValue = d.ToOADate().ToInvariantString();
-                parsed = true;
-                SetDateTimeFormat(style, d.Date == d);
-            }
-            else if (value is TimeSpan ts)
-            {
-                parsedValue = ts.TotalDays.ToInvariantString();
-                parsed = true;
-                SetTimeSpanFormat(style);
-            }
-            else if (value is Boolean b)
-            {
-                parsedValue = b ? "1" : "0";
-                _dataType = XLDataType.Boolean;
-                parsed = true;
-            }
-            else if (value.IsNumber())
-            {
-                if (
-                       (value is double d1 && (double.IsNaN(d1) || double.IsInfinity(d1)))
-                    || (value is float f && (float.IsNaN(f) || float.IsInfinity(f)))
-                   )
-                {
-                    parsedValue = value.ToString();
-                    _dataType = XLDataType.Text;
-                    parsed = parsedValue.Length != 0;
-                }
-                else
-                {
-                    parsedValue = value.ObjectToInvariantString();
-                    _dataType = XLDataType.Number;
-                }
-                parsed = true;
-            }
-            else
-            {
-                parsed = false;
-                parsedValue = null;
+                // May fail for formula evaluation
+                value = default;
+                return false;
             }
 
-            return new Tuple<string, bool>(parsedValue, parsed);
+            var targetType = typeof(T);
+            var isNullable = targetType.IsNullableType();
+            if (isNullable && currentValue.TryConvert(out Blank _))
+            {
+                value = default;
+                return true;
+            }
+
+            // JIT compiles a separate version for each T value type and one for all reference types
+            // Optimization then removes the double casting for value types.
+            var underlyingType = targetType.GetUnderlyingType();
+            if (underlyingType == typeof(DateTime) && currentValue.TryConvert(out DateTime dateTime))
+            {
+                value = (T)(object)dateTime;
+                return true;
+            }
+
+            var culture = CultureInfo.CurrentCulture;
+            if (underlyingType == typeof(TimeSpan) && currentValue.TryConvert(out TimeSpan timeSpan, culture))
+            {
+                value = (T)(object)timeSpan;
+                return true;
+            }
+
+            if (underlyingType == typeof(Boolean) && currentValue.TryConvert(out Boolean boolean))
+            {
+                value = (T)(object)boolean;
+                return true;
+            }
+
+            if (TryGetStringValue(out value, currentValue)) return true;
+
+            if (underlyingType == typeof(XLError))
+            {
+                if (currentValue.IsError)
+                {
+                    value = (T)(object)currentValue.GetError();
+                    return true;
+                }
+
+                return false;
+            }
+
+            // Type code of an enum is a type of an integer, so do this check before numbers
+            if (underlyingType.IsEnum)
+            {
+                var strValue = currentValue.ToString(culture);
+                if (Enum.IsDefined(underlyingType, strValue))
+                {
+                    value = (T)Enum.Parse(underlyingType, strValue, ignoreCase: false);
+                    return true;
+                }
+                value = default;
+                return false;
+            }
+
+            var typeCode = Type.GetTypeCode(underlyingType);
+
+            // T is a floating point numbers
+            if (typeCode >= TypeCode.Single && typeCode <= TypeCode.Decimal)
+            {
+                if (!currentValue.TryConvert(out Double doubleValue, culture))
+                    return false;
+
+                if (typeCode == TypeCode.Single && doubleValue is < Single.MinValue or > Single.MaxValue)
+                    return false;
+
+                value = typeCode switch
+                {
+                    TypeCode.Single => (T)(object)(Single)doubleValue,
+                    TypeCode.Double => (T)(object)doubleValue,
+                    TypeCode.Decimal => (T)(object)(Decimal)doubleValue,
+                    _ => throw new NotSupportedException()
+                };
+                return true;
+            }
+
+            // T is an integer
+            if (typeCode >= TypeCode.SByte && typeCode <= TypeCode.UInt64)
+            {
+                if (!currentValue.TryConvert(out Double doubleValue, culture))
+                    return false;
+
+                if (!doubleValue.Equals(Math.Truncate(doubleValue)))
+                    return false;
+
+                var valueIsWithinBounds = typeCode switch
+                {
+                    TypeCode.SByte => doubleValue >= SByte.MinValue && doubleValue <= SByte.MaxValue,
+                    TypeCode.Byte => doubleValue >= Byte.MinValue && doubleValue <= Byte.MaxValue,
+                    TypeCode.Int16 => doubleValue >= Int16.MinValue && doubleValue <= Int16.MaxValue,
+                    TypeCode.UInt16 => doubleValue >= UInt16.MinValue && doubleValue <= UInt16.MaxValue,
+                    TypeCode.Int32 => doubleValue >= Int32.MinValue && doubleValue <= Int32.MaxValue,
+                    TypeCode.UInt32 => doubleValue >= UInt32.MinValue && doubleValue <= UInt32.MaxValue,
+                    TypeCode.Int64 => doubleValue >= Int64.MinValue && doubleValue <= Int64.MaxValue,
+                    TypeCode.UInt64 => doubleValue >= UInt64.MinValue && doubleValue <= UInt64.MaxValue,
+                    _ => throw new NotSupportedException()
+                };
+                if (!valueIsWithinBounds)
+                    return false;
+
+                value = typeCode switch
+                {
+                    TypeCode.SByte => (T)(object)(SByte)doubleValue,
+                    TypeCode.Byte => (T)(object)(Byte)doubleValue,
+                    TypeCode.Int16 => (T)(object)(Int16)doubleValue,
+                    TypeCode.UInt16 => (T)(object)(UInt16)doubleValue,
+                    TypeCode.Int32 => (T)(object)(Int32)doubleValue,
+                    TypeCode.UInt32 => (T)(object)(UInt32)doubleValue,
+                    TypeCode.Int64 => (T)(object)(Int64)doubleValue,
+                    TypeCode.UInt64 => (T)(object)(UInt64)doubleValue,
+                    _ => throw new NotSupportedException()
+                };
+                return true;
+            }
+
+            return false;
         }
 
-        private string DeduceCellValueByParsing(string value, XLStyleValue style)
+        private static bool TryGetStringValue<T>(out T value, XLCellValue currentValue)
         {
-            if (String.IsNullOrEmpty(value))
+            if (typeof(T) == typeof(String))
             {
-                _dataType = XLDataType.Text;
-            }
-            else if (value[0] == '\'')
-            {
-                // If a user sets a cell value to a value starting with a single quote
-                // ensure the data type is text
-                // and that it will be prefixed with a quote in Excel too
+                var s = currentValue.ToString(CultureInfo.CurrentCulture);
+                var matches = utfPattern.Matches(s);
 
-                value = value.Substring(1, value.Length - 1);
+                if (matches.Count == 0)
+                {
+                    value = (T)Convert.ChangeType(s, typeof(T));
+                    return true;
+                }
 
-                _dataType = XLDataType.Text;
-                if (value.Contains(Environment.NewLine) && !style.Alignment.WrapText)
-                    Style.Alignment.WrapText = true;
+                var sb = new StringBuilder();
+                var lastIndex = 0;
 
-                this.Style.SetIncludeQuotePrefix();
-            }
-            else if (!string.Equals(value.Trim(), "NaN", StringComparison.OrdinalIgnoreCase) &&
-                     Double.TryParse(value, XLHelper.NumberStyle, XLHelper.ParseCulture, out Double _))
-                _dataType = XLDataType.Number;
-            else if (TimeSpan.TryParse(value, out TimeSpan ts))
-            {
-                value = ts.ToInvariantString();
-                SetTimeSpanFormat(style);
-            }
-            else if (DateTime.TryParse(value, out DateTime dt) && dt >= BaseDate)
-            {
-                value = dt.ToOADate().ToInvariantString();
-                SetDateTimeFormat(style, dt.Date == dt);
-            }
-            else if (Boolean.TryParse(value, out Boolean b))
-            {
-                value = b ? "1" : "0";
-                _dataType = XLDataType.Boolean;
-            }
-            else
-            {
-                _dataType = XLDataType.Text;
-                if (value.Contains(Environment.NewLine) && !style.Alignment.WrapText)
-                    Style.Alignment.WrapText = true;
-            }
+                foreach (var match in matches.Cast<Match>())
+                {
+                    var matchString = match.Value;
+                    var matchIndex = match.Index;
+                    sb.Append(s.Substring(lastIndex, matchIndex - lastIndex));
 
-            return value;
+                    sb.Append((char)int.Parse(match.Groups[1].Value, NumberStyles.AllowHexSpecifier));
+
+                    lastIndex = matchIndex + matchString.Length;
+                }
+
+                if (lastIndex < s.Length)
+                    sb.Append(s.Substring(lastIndex));
+
+                value = (T)Convert.ChangeType(sb.ToString(), typeof(T));
+                return true;
+            }
+            value = default;
+            return false;
         }
 
         public T GetValue<T>()
@@ -332,288 +595,83 @@ namespace ClosedXML.Excel
             if (TryGetValue(out T retVal))
                 return retVal;
 
-            throw new FormatException($"Cannot convert {this.Address.ToStringRelative(true)}'s value to " + typeof(T));
+            throw new InvalidCastException($"Cannot convert {Address.ToStringRelative(true)}'s value to " + typeof(T));
         }
 
-        public string GetString()
-        {
-            return GetValue<string>();
-        }
-
-        public double GetDouble()
-        {
-            return GetValue<double>();
-        }
-
-        public bool GetBoolean()
-        {
-            return GetValue<bool>();
-        }
-
-        public DateTime GetDateTime()
-        {
-            return GetValue<DateTime>();
-        }
-
-        public TimeSpan GetTimeSpan()
-        {
-            return GetValue<TimeSpan>();
-        }
+        public String GetString() => Value.ToString(CultureInfo.CurrentCulture);
 
         public string GetFormattedString()
         {
+            XLCellValue value;
+            try
+            {
+                // Need to get actual value because formula might be out of date or value wasn't set at all
+                // Unimplemented functions and features throw exceptions
+                value = Value;
+            }
+            catch
+            {
+                value = CachedValue;
+            }
+
             var format = GetFormat();
-            try
-            {
-                return Value.ToExcelFormat(format);
-            }
-            catch { }
-
-            try
-            {
-                return CachedValue.ToExcelFormat(format);
-            }
-            catch { }
-
-            return _cellValue;
+            return value.IsUnifiedNumber
+                ? value.GetUnifiedNumber().ToExcelFormat(format)
+                : value.ToString(CultureInfo.CurrentCulture);
         }
 
         /// <summary>
         /// Flag showing that the cell is in formula evaluation state.
         /// </summary>
-        internal bool IsEvaluating { get; private set; }
-
-        /// <summary>
-        /// Calculate a value of the specified formula.
-        /// </summary>
-        /// <param name="fA1">Cell formula to evaluate.</param>
-        /// <returns>Null if formula is empty or null, calculated value otherwise.</returns>
-        private object RecalculateFormula(string fA1)
-        {
-            if (string.IsNullOrEmpty(fA1))
-                return null;
-
-            if (IsEvaluating)
-                throw new InvalidOperationException("Circular Reference");
-
-            if (fA1[0] == '{')
-                fA1 = fA1.Substring(1, fA1.Length - 2);
-
-            string sName;
-            string cAddress;
-            if (fA1.Contains('!'))
-            {
-                sName = fA1.Substring(0, fA1.IndexOf('!'));
-                if (sName[0] == '\'')
-                    sName = sName.Substring(1, sName.Length - 2);
-
-                cAddress = fA1.Substring(fA1.IndexOf('!') + 1);
-            }
-            else
-            {
-                sName = Worksheet.Name;
-                cAddress = fA1;
-            }
-
-            if (Worksheet.Workbook.Worksheets.Contains(sName)
-                && XLHelper.IsValidA1Address(cAddress))
-            {
-                try
-                {
-                    IsEvaluating = true;
-                    var referenceCell = Worksheet.Workbook.Worksheet(sName).Cell(cAddress);
-                    if (referenceCell.IsEmpty(XLCellsUsedOptions.AllContents))
-                        return 0;
-                    else
-                        return referenceCell.Value;
-                }
-                finally
-                {
-                    IsEvaluating = false;
-                }
-            }
-
-            object retVal;
-            try
-            {
-                IsEvaluating = true;
-
-                if (Worksheet.Workbook.Worksheets.Contains(sName)
-                    && XLHelper.IsValidA1Address(cAddress))
-                {
-                    var referenceCell = Worksheet.Workbook.Worksheet(sName).Cell(cAddress);
-                    if (referenceCell.IsEmpty(XLCellsUsedOptions.AllContents))
-                        return 0;
-                    else
-                        return referenceCell.Value;
-                }
-
-                retVal = Worksheet.Evaluate(fA1);
-            }
-            finally
-            {
-                IsEvaluating = false;
-            }
-
-            if (retVal is IEnumerable retValEnumerable && !(retVal is String))
-                return retValEnumerable.Cast<object>().First();
-
-            return retVal;
-        }
+        internal bool IsEvaluating => Formula is not null && Formula.IsEvaluating;
 
         public void InvalidateFormula()
         {
-            NeedsRecalculation = true;
             Worksheet.Workbook.InvalidateFormulas();
             ModifiedAtVersion = Worksheet.Workbook.RecalculationCounter;
+            if (Formula is null)
+            {
+                return;
+            }
+
+            Formula.Invalidate(Worksheet);
         }
 
         /// <summary>
         /// Perform an evaluation of cell formula. If cell does not contain formula nothing happens, if cell does not need
         /// recalculation (<see cref="NeedsRecalculation"/> is False) nothing happens either, unless <paramref name="force"/> flag is specified.
-        /// Otherwise recalculation is perfomed, result value is preserved in <see cref="CachedValue"/> and returned.
+        /// Otherwise recalculation is performed, result value is preserved in <see cref="CachedValue"/> and returned.
         /// </summary>
         /// <param name="force">Flag indicating whether a recalculation must be performed even is cell does not need it.</param>
         /// <returns>Null if cell does not contain a formula. Calculated value otherwise.</returns>
-        public Object Evaluate(Boolean force = false)
+        public void Evaluate(Boolean force)
         {
-            if (force || NeedsRecalculation)
+            if (Formula is null)
             {
-                if (HasFormula)
-                {
-                    CachedValue = RecalculateFormula(FormulaA1);
-                    UpdateCachedValueFromDataType();
-                }
-                else
-                    CachedValue = null;
-
-                EvaluatedAtVersion = Worksheet.Workbook.RecalculationCounter;
-                NeedsRecalculation = false;
+                return;
             }
-            return CachedValue;
+
+            var shouldRecalculate = force || NeedsRecalculation;
+            if (!shouldRecalculate)
+            {
+                return;
+            }
+
+            Formula.ApplyFormula(this);
         }
 
-        internal void SetInternalCellValueString(String cellValue)
+        /// <summary>
+        /// Set only value, don't clear formula, don't set format.
+        /// Sets the value even for merged cells.
+        /// </summary>
+        internal void SetOnlyValue(XLCellValue value)
         {
-            SetInternalCellValueString(cellValue, validate: false, parseToCachedValue: this.HasFormula);
+            SliceCellValue = value;
         }
 
-        private void SetInternalCellValueString(String cellValue, Boolean validate, Boolean parseToCachedValue)
+        public IXLCell SetValue(XLCellValue value)
         {
-            if (validate)
-            {
-                if (cellValue.Length > 32767) throw new ArgumentOutOfRangeException(nameof(cellValue), "Cells can hold a maximum of 32,767 characters.");
-            }
-
-            this._cellValue = cellValue;
-
-            if (parseToCachedValue)
-                CachedValue = ParseCellValueFromString();
-        }
-
-        private void UpdateCachedValueFromDataType()
-        {
-            if (CachedValue is double d)
-            {
-                if (this.DataType == XLDataType.DateTime && d.IsValidOADateNumber())
-                    CachedValue = DateTime.FromOADate(d);
-                else if (this.DataType == XLDataType.TimeSpan)
-                    CachedValue = XLHelper.GetTimeSpan(d);
-            }
-            else if (CachedValue is DateTime dt)
-            {
-                if (this.DataType == XLDataType.Number)
-                    CachedValue = dt.ToOADate();
-                else if (this.DataType == XLDataType.TimeSpan)
-                    CachedValue = XLHelper.GetTimeSpan(dt.ToOADate());
-            }
-            else if (CachedValue is TimeSpan ts)
-            {
-                if (this.DataType == XLDataType.DateTime)
-                    CachedValue = DateTime.FromOADate(ts.TotalDays);
-                else if (this.DataType == XLDataType.Number)
-                    CachedValue = ts.TotalDays;
-            }
-        }
-
-        internal void SetDataTypeFast(XLDataType dataType)
-        {
-            this._dataType = dataType;
-        }
-
-        private Object ParseCellValueFromString()
-        {
-            return ParseCellValueFromString(_cellValue, _dataType, out String error);
-        }
-
-        private Object ParseCellValueFromString(String cellValue, XLDataType dataType, out String error)
-        {
-            error = "";
-            if ("" == cellValue)
-                return "";
-
-            if (dataType == XLDataType.Boolean)
-            {
-                if (bool.TryParse(cellValue, out Boolean b))
-                    return b;
-                else if (cellValue == "0")
-                    return false;
-                else if (cellValue == "1")
-                    return true;
-                else
-                    return !string.IsNullOrEmpty(cellValue);
-            }
-
-            if (dataType == XLDataType.DateTime)
-            {
-                if (Double.TryParse(cellValue, XLHelper.NumberStyle, XLHelper.ParseCulture, out Double d))
-                {
-                    if (d.IsValidOADateNumber())
-                        return DateTime.FromOADate(d);
-                    else
-                        return d;
-                }
-                else if (DateTime.TryParse(cellValue, out DateTime dt))
-                    return dt;
-                else
-                {
-                    error = string.Format("Cannot set data type to DateTime because '{0}' is not recognized as a date.", cellValue);
-                    return null;
-                }
-            }
-            if (dataType == XLDataType.Number)
-            {
-                var v = cellValue;
-                Double factor = 1.0;
-                if (v.EndsWith("%"))
-                {
-                    v = v.Substring(0, v.Length - 1);
-                    factor = 1 / 100.0;
-                }
-
-                if (Double.TryParse(v, XLHelper.NumberStyle, CultureInfo.InvariantCulture, out Double d))
-                    return d * factor;
-                else
-                {
-                    error = string.Format("Cannot set data type to Number because '{0}' is not recognized as a number.", cellValue);
-                    return null;
-                }
-            }
-
-            if (dataType == XLDataType.TimeSpan)
-            {
-                if (TimeSpan.TryParse(cellValue, out TimeSpan ts))
-                    return ts;
-                else if (Double.TryParse(cellValue, XLHelper.NumberStyle, XLHelper.ParseCulture, out Double d))
-                    return XLHelper.GetTimeSpan(d);
-                else
-                {
-                    error = string.Format("Cannot set data type to TimeSpan because '{0}' is not recognized as a TimeSpan.", cellValue);
-                    return null;
-                }
-            }
-
-            return cellValue;
+            return SetValue(value, true, true);
         }
 
         public override string ToString() => ToString("A");
@@ -632,47 +690,18 @@ namespace ClosedXML.Excel
             };
         }
 
-        public object Value
+        public XLCellValue Value
         {
             get
             {
-                if (!String.IsNullOrWhiteSpace(_formulaA1) ||
-                    !String.IsNullOrEmpty(_formulaR1C1))
+                if (Formula is not null)
                 {
-                    return Evaluate();
+                    Evaluate(false);
                 }
 
-                var cellValue = HasRichText ? _richText.ToString() : _cellValue;
-                return ParseCellValueFromString(cellValue, _dataType, out _);
+                return SliceCellValue;
             }
-            set
-            {
-                if (IsInferiorMergedCell())
-                    return;
-
-                FormulaA1 = String.Empty;
-
-                if (value is XLCells) throw new ArgumentException("Cannot assign IXLCells object to the cell value.");
-
-                if (SetTableHeaderValue(value)) return;
-
-                if (SetRangeRows(value)) return;
-
-                if (SetRangeColumns(value)) return;
-
-                if (SetDataTable(value)) return;
-
-                if (SetEnumerable(value)) return;
-
-                if (SetRange(value)) return;
-
-                if (!SetRichText(value))
-                    SetValue(value);
-
-                CachedValue = null;
-
-                if (_cellValue.Length > 32767) throw new ArgumentOutOfRangeException(nameof(value), "Cells can hold only 32,767 characters.");
-            }
+            set => SetValue(value);
         }
 
         public IXLTable InsertTable<T>(IEnumerable<T> data)
@@ -891,91 +920,7 @@ namespace ClosedXML.Excel
             return InsertDataInternal(reader, addHeadings: false, transpose: false);
         }
 
-        public IXLCell SetDataType(XLDataType dataType)
-        {
-            DataType = dataType;
-            return this;
-        }
-
-        public XLDataType DataType
-        {
-            get { return _dataType; }
-            set
-            {
-                if (_dataType == value) return;
-
-                if (HasRichText)
-                {
-                    _cellValue = _richText.ToString();
-                    _richText = null;
-                }
-
-                if (!string.IsNullOrEmpty(_cellValue))
-                {
-                    // If we're converting the DataType to Text, there are some quirky rules currently
-                    if (value == XLDataType.Text)
-                    {
-                        var v = Value;
-                        switch (v)
-                        {
-                            case DateTime d:
-                                _cellValue = d.ToOADate().ToInvariantString();
-                                break;
-
-                            case TimeSpan ts:
-                                _cellValue = ts.TotalDays.ToInvariantString();
-                                break;
-
-                            case Boolean b:
-                                _cellValue = b ? "True" : "False";
-                                break;
-
-                            default:
-                                _cellValue = v.ObjectToInvariantString();
-                                break;
-                        }
-                    }
-                    else
-                    {
-                        var v = ParseCellValueFromString(_cellValue, value, out String error);
-
-                        if (!String.IsNullOrWhiteSpace(error))
-                            throw new ArgumentException(error, nameof(value));
-
-                        _cellValue = v?.ObjectToInvariantString() ?? "";
-
-                        var style = GetStyleForRead();
-                        switch (v)
-                        {
-                            case DateTime d:
-                                _cellValue = d.ToOADate().ToInvariantString();
-
-                                if (style.NumberFormat.Format.Length == 0 && style.NumberFormat.NumberFormatId == 0)
-                                    Style.NumberFormat.NumberFormatId = _cellValue.Contains('.') ? 22 : 14;
-
-                                break;
-
-                            case TimeSpan ts:
-                                if (style.NumberFormat.Format.Length == 0 && style.NumberFormat.NumberFormatId == 0)
-                                    Style.NumberFormat.NumberFormatId = 46;
-
-                                break;
-
-                            case Boolean b:
-                                _cellValue = b ? "1" : "0";
-                                break;
-                        }
-                    }
-                }
-
-                _dataType = value;
-
-                if (HasFormula && !NeedsRecalculation)
-                    UpdateCachedValueFromDataType();
-                else
-                    CachedValue = null;
-            }
-        }
+        public XLDataType DataType => SliceCellValue.Type;
 
         public IXLCell Clear(XLClearOptions clearOptions = XLClearOptions.All)
         {
@@ -997,13 +942,10 @@ namespace ClosedXML.Excel
                 if (clearOptions.HasFlag(XLClearOptions.Contents))
                 {
                     SetHyperlink(null);
-                    _richText = null;
-                    _cellValue = String.Empty;
+                    SliceRichText = null;
+                    SliceCellValue = Blank.Value;
                     FormulaA1 = String.Empty;
                 }
-
-                if (clearOptions.HasFlag(XLClearOptions.DataType))
-                    _dataType = XLDataType.Text;
 
                 if (clearOptions.HasFlag(XLClearOptions.NormalFormats))
                     SetStyle(Worksheet.Style);
@@ -1014,7 +956,7 @@ namespace ClosedXML.Excel
                 }
 
                 if (clearOptions.HasFlag(XLClearOptions.Comments))
-                    _comment = null;
+                    SliceComment = null;
 
                 if (clearOptions.HasFlag(XLClearOptions.Sparklines))
                 {
@@ -1043,91 +985,53 @@ namespace ClosedXML.Excel
 
         public string FormulaA1
         {
-            get
-            {
-                if (String.IsNullOrWhiteSpace(_formulaA1))
-                {
-                    if (!String.IsNullOrWhiteSpace(_formulaR1C1))
-                    {
-                        _formulaA1 = GetFormulaA1(_formulaR1C1);
-                        return FormulaA1;
-                    }
-
-                    return String.Empty;
-                }
-
-                String trimmed = _formulaA1.Trim();
-                if ((trimmed.Length >= 1) && (trimmed[0] == '='))
-                    return trimmed.Substring(1);
-
-                if ((trimmed.Length >= 2) && (trimmed[0] == '{') && (trimmed[1] == '='))
-                    return "{" + trimmed.Substring(2);
-
-                return _formulaA1;
-            }
+            get => Formula?.GetFormulaA1(SheetPoint) ?? String.Empty;
 
             set
             {
                 if (IsInferiorMergedCell())
                     return;
 
+                Formula = !String.IsNullOrWhiteSpace(value)
+                    ? XLCellFormula.NormalA1(value)
+                    : null;
                 InvalidateFormula();
-
-                _formulaA1 = String.IsNullOrWhiteSpace(value) ? null : value;
-
-                _formulaR1C1 = null;
             }
         }
 
         public string FormulaR1C1
         {
-            get
-            {
-                if (String.IsNullOrWhiteSpace(_formulaR1C1))
-                    _formulaR1C1 = GetFormulaR1C1(FormulaA1);
-
-                return _formulaR1C1;
-            }
+            get => Formula?.GetFormulaR1C1(SheetPoint) ?? String.Empty;
 
             set
             {
                 if (IsInferiorMergedCell())
                     return;
 
+                Formula = !String.IsNullOrWhiteSpace(value)
+                    ? XLCellFormula.NormalR1C1(value)
+                    : null;
                 InvalidateFormula();
-
-                _formulaR1C1 = String.IsNullOrWhiteSpace(value) ? null : value;
-
-                _formulaA1 = null;
             }
         }
 
-        public bool ShareString { get; set; }
-
         public XLHyperlink GetHyperlink()
         {
-            return _hyperlink ?? CreateHyperlink();
+            return SliceHyperlink ?? CreateHyperlink();
         }
 
         public void SetHyperlink(XLHyperlink hyperlink)
         {
-            if (hyperlink == null)
-            {
-                if (_hyperlink != null)
-                {
-                    Worksheet.Hyperlinks.Delete(_hyperlink);
-                    _hyperlink = null;
-                }
+            Worksheet.Hyperlinks.TryDelete(Address);
 
-                return;
-            }
+            SliceHyperlink = hyperlink;
 
-            _hyperlink = hyperlink;
+            if (SliceHyperlink == null) return;
 
-            _hyperlink.Worksheet = Worksheet;
-            _hyperlink.Cell = this;
+            SliceHyperlink.Worksheet = Worksheet;
+            SliceHyperlink.Cell = this;
 
-            Worksheet.Hyperlinks.AddOrReplace(_hyperlink);
+            Worksheet.Hyperlinks.Add(SliceHyperlink);
 
             if (SettingHyperlink) return;
 
@@ -1182,8 +1086,6 @@ namespace ClosedXML.Excel
             return this;
         }
 
-        private bool _recalculationNeededLastValue;
-
         /// <summary>
         /// Flag indicating that previously calculated cell value may be not valid anymore and has to be re-evaluated.
         /// </summary>
@@ -1191,100 +1093,31 @@ namespace ClosedXML.Excel
         {
             get
             {
-                if (String.IsNullOrWhiteSpace(_formulaA1) && String.IsNullOrEmpty(_formulaR1C1))
+                if (Formula is null)
+                {
                     return false;
+                }
 
-                if (NeedsRecalculationEvaluatedAtVersion == Worksheet.Workbook.RecalculationCounter)
-                    return _recalculationNeededLastValue;
-
-                bool res = EvaluatedAtVersion < ModifiedAtVersion ||                                       // the cell itself was modified
-                           GetAffectingCells().Any(cell => cell.ModifiedAtVersion > EvaluatedAtVersion ||  // the affecting cell was modified after this one was evaluated
-                                                           cell.EvaluatedAtVersion > EvaluatedAtVersion || // the affecting cell was evaluated after this one (normally this should not happen)
-                                                           cell.NeedsRecalculation);                       // the affecting cell needs recalculation (recursion to walk through dependencies)
-
-                NeedsRecalculation = res;
-                return res;
-            }
-            internal set
-            {
-                _recalculationNeededLastValue = value;
-                NeedsRecalculationEvaluatedAtVersion = Worksheet.Workbook.RecalculationCounter;
+                return Formula.NeedsRecalculation(this);
             }
         }
 
-        private IEnumerable<XLCell> GetAffectingCells()
-        {
-            return Worksheet.CalcEngine.GetPrecedentCells(_formulaA1).Cast<XLCell>();
-        }
+        public XLCellValue CachedValue => SliceCellValue;
 
-        /// <summary>
-        /// The value of <see cref="XLWorkbook.RecalculationCounter"/> that workbook had at the moment of cell last modification.
-        /// If this value is greater than <see cref="EvaluatedAtVersion"/> then cell needs re-evaluation, as well as all dependent cells do.
-        /// </summary>
-        private long ModifiedAtVersion { get; set; }
-
-        /// <summary>
-        /// The value of <see cref="XLWorkbook.RecalculationCounter"/> that workbook had at the moment of cell formula evaluation.
-        /// If this value equals to <see cref="XLWorkbook.RecalculationCounter"/> it indicates that <see cref="CachedValue"/> stores
-        /// correct value and no re-evaluation has to be performed.
-        /// </summary>
-        private long EvaluatedAtVersion { get; set; }
-
-        /// <summary>
-        /// The value of <see cref="XLWorkbook.RecalculationCounter"/> that workbook had at the moment of determining whether the cell
-        /// needs re-evaluation (due to it has been edited or some of the affecting cells has). If thie value equals to <see cref="XLWorkbook.RecalculationCounter"/>
-        /// it indicates that <see cref="_recalculationNeededLastValue"/> stores correct value and no check has to be performed.
-        /// </summary>
-        private long NeedsRecalculationEvaluatedAtVersion { get; set; }
-
-        private Object cachedValue;
-
-        public Object CachedValue
-        {
-            get
-            {
-                if (!HasFormula && cachedValue == null)
-                    cachedValue = Value;
-
-                return cachedValue;
-            }
-            private set
-            {
-                if (value != null && !HasFormula)
-                    throw new InvalidOperationException("Cached values can be set only for cells with formulas");
-
-                cachedValue = value;
-            }
-        }
-
-        public IXLRichText GetRichText()
-        {
-            return _richText ?? CreateRichText();
-        }
+        IXLRichText IXLCell.GetRichText() => GetRichText();
 
         public bool HasRichText
         {
-            get { return _richText != null; }
+            get { return SliceRichText != null; }
         }
 
-        public IXLRichText CreateRichText()
-        {
-            var style = GetStyleForRead();
-            _richText = _cellValue.Length == 0
-                            ? new XLRichText(new XLFont(Style as XLStyle, style.Font))
-                            : new XLRichText(GetFormattedString(), new XLFont(Style as XLStyle, style.Font));
+        IXLRichText IXLCell.CreateRichText() => CreateRichText();
 
-            return _richText;
-        }
-
-        IXLComment IXLCell.GetComment()
-        {
-            return GetComment();
-        }
+        IXLComment IXLCell.GetComment() => GetComment();
 
         public bool HasComment
         {
-            get { return _comment != null; }
+            get { return SliceComment != null; }
         }
 
         IXLComment IXLCell.CreateComment()
@@ -1311,17 +1144,22 @@ namespace ClosedXML.Excel
             return IsEmpty(XLCellsUsedOptions.AllContents);
         }
 
-        [Obsolete("Use the overload with XLCellsUsedOptions")]
-        public Boolean IsEmpty(Boolean includeFormats)
-        {
-            return IsEmpty(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
-        }
-
         public Boolean IsEmpty(XLCellsUsedOptions options)
         {
-            if (InnerText.Length > 0)
+            bool isValueEmpty;
+            if (HasRichText)
+                isValueEmpty = SliceRichText.Length == 0;
+            else
+            {
+                isValueEmpty = SliceCellValue.Type switch
+                {
+                    XLDataType.Blank => true,
+                    XLDataType.Text => SliceCellValue.GetText().Length == 0,
+                    _ => false
+                };
+            }
+
+            if (!isValueEmpty || HasFormula)
                 return false;
 
             if (options.HasFlag(XLCellsUsedOptions.NormalFormats))
@@ -1460,7 +1298,7 @@ namespace ClosedXML.Excel
 
         public Boolean Active
         {
-            get { return Worksheet.ActiveCell == this; }
+            get { return ((XLCell)Worksheet.ActiveCell).SheetPoint == SheetPoint; }
             set
             {
                 if (value)
@@ -1478,258 +1316,23 @@ namespace ClosedXML.Excel
 
         public Boolean HasHyperlink
         {
-            get { return _hyperlink != null; }
+            get { return SliceHyperlink != null; }
         }
 
-        public Boolean TryGetValue<T>(out T value)
+        /// <inheritdoc />
+        public Boolean ShowPhonetic
         {
-            var targetType = typeof(T);
-            var underlyingType = targetType.GetUnderlyingType();
-            var isNullable = targetType.IsNullableType();
-
-            Object currentValue;
-            try
+            get => _cellsCollection.MiscSlice[_rowNumber, _columnNumber].HasPhonetic;
+            set
             {
-                currentValue = Value;
-            }
-            catch
-            {
-                // May fail for formula evaluation
-                value = default;
-                return false;
-            }
-
-            if (isNullable && (currentValue == null || currentValue is string s && String.IsNullOrEmpty(s)))
-            {
-                value = default;
-                return true;
-            }
-
-            if (targetType != typeof(String) // Strings are handled later and have some specifics to UTF handling
-                && currentValue is T t)
-            {
-                value = t;
-                return true;
-            }
-
-            if (TryGetDateTimeValue(out value, currentValue)) return true;
-
-            if (TryGetTimeSpanValue(out value, currentValue)) return true;
-
-            if (TryGetBooleanValue(out value, currentValue)) return true;
-
-            if (TryGetRichStringValue(out value)) return true;
-
-            if (TryGetStringValue(out value, currentValue)) return true;
-
-            if (TryGetHyperlink(out value)) return true;
-
-            if (currentValue.IsNumber())
-            {
-                try
+                ref readonly var original = ref _cellsCollection.MiscSlice[_rowNumber, _columnNumber];
+                if (original.HasPhonetic != value)
                 {
-                    value = (T)Convert.ChangeType(currentValue, underlyingType);
-                    return true;
-                }
-                catch (Exception)
-                {
-                    value = default;
-                    return false;
+                    var modified = original;
+                    modified.HasPhonetic = value;
+                    _cellsCollection.MiscSlice.Set(_rowNumber, _columnNumber, in modified);
                 }
             }
-
-            var strValue = currentValue.ToString();
-
-            if (underlyingType == typeof(sbyte)) return TryGetBasicValue<T, sbyte>(strValue, sbyte.TryParse, out value);
-            if (underlyingType == typeof(byte)) return TryGetBasicValue<T, byte>(strValue, byte.TryParse, out value);
-            if (underlyingType == typeof(short)) return TryGetBasicValue<T, short>(strValue, short.TryParse, out value);
-            if (underlyingType == typeof(ushort)) return TryGetBasicValue<T, ushort>(strValue, ushort.TryParse, out value);
-            if (underlyingType == typeof(int)) return TryGetBasicValue<T, int>(strValue, int.TryParse, out value);
-            if (underlyingType == typeof(uint)) return TryGetBasicValue<T, uint>(strValue, uint.TryParse, out value);
-            if (underlyingType == typeof(long)) return TryGetBasicValue<T, long>(strValue, long.TryParse, out value);
-            if (underlyingType == typeof(ulong)) return TryGetBasicValue<T, ulong>(strValue, ulong.TryParse, out value);
-            if (underlyingType == typeof(float)) return TryGetBasicValue<T, float>(strValue, float.TryParse, out value);
-            if (underlyingType == typeof(double)) return TryGetBasicValue<T, double>(strValue, double.TryParse, out value);
-            if (underlyingType == typeof(decimal)) return TryGetBasicValue<T, decimal>(strValue, decimal.TryParse, out value);
-
-            if (underlyingType.IsEnum)
-            {
-                if (Enum.IsDefined(underlyingType, strValue))
-                {
-                    value = (T)Enum.Parse(underlyingType, strValue, ignoreCase: false);
-                    return true;
-                }
-                value = default;
-                return false;
-            }
-
-            try
-            {
-                value = (T)Convert.ChangeType(currentValue, targetType);
-                return true;
-            }
-            catch
-            {
-                value = default;
-                return false;
-            }
-        }
-
-        private static bool TryGetDateTimeValue<T>(out T value, object currentValue)
-        {
-            if (typeof(T) != typeof(DateTime) && typeof(T) != typeof(DateTime?))
-            {
-                value = default;
-                return false;
-            }
-
-            if (currentValue is T v) { value = v; return true; }
-
-            if (currentValue.IsNumber())
-            {
-                var dbl1 = Convert.ToDouble(currentValue);
-                if (dbl1.IsValidOADateNumber())
-                {
-                    value = (T)Convert.ChangeType(DateTime.FromOADate(dbl1), typeof(T));
-                    return true;
-                }
-            }
-
-            if (DateTime.TryParse(currentValue.ToString(), out DateTime ts))
-            {
-                value = (T)Convert.ChangeType(ts, typeof(T));
-                return true;
-            }
-
-            // If the cell value is a string, e.g. "42020", we could theoretically coerce it to a DateTime, but this seems to go against what is expected.
-            // Leaving this code block here, though. Maybe we revert our decision later.
-
-            //if (Double.TryParse(currentValue.ObjectToInvariantString(), out Double dbl2) && dbl2.IsValidOADateNumber())
-            //{
-            //    value = (T)Convert.ChangeType(DateTime.FromOADate(dbl2), typeof(T));
-            //    return true;
-            //}
-
-            value = default;
-            return false;
-        }
-
-        private static bool TryGetTimeSpanValue<T>(out T value, object currentValue)
-        {
-            if (typeof(T) != typeof(TimeSpan) && typeof(T) != typeof(TimeSpan?))
-            {
-                value = default;
-                return false;
-            }
-
-            if (currentValue is T v) { value = v; return true; }
-
-            if (!TimeSpan.TryParse(currentValue.ToString(), out TimeSpan ts))
-            {
-                value = default;
-                return false;
-            }
-
-            value = (T)Convert.ChangeType(ts, typeof(T));
-            return true;
-        }
-
-        private bool TryGetRichStringValue<T>(out T value)
-        {
-            if (typeof(T) == typeof(IXLRichText))
-            {
-                value = (T)GetRichText();
-                return true;
-            }
-            value = default;
-            return false;
-        }
-
-        private static bool TryGetStringValue<T>(out T value, object currentValue)
-        {
-            if (typeof(T) == typeof(String))
-            {
-                var s = currentValue.ToString();
-                var matches = utfPattern.Matches(s);
-
-                if (matches.Count == 0)
-                {
-                    value = (T)Convert.ChangeType(s, typeof(T));
-                    return true;
-                }
-
-                var sb = new StringBuilder();
-                var lastIndex = 0;
-
-                foreach (var match in matches.Cast<Match>())
-                {
-                    var matchString = match.Value;
-                    var matchIndex = match.Index;
-                    sb.Append(s.Substring(lastIndex, matchIndex - lastIndex));
-
-                    sb.Append((char)int.Parse(match.Groups[1].Value, NumberStyles.AllowHexSpecifier));
-
-                    lastIndex = matchIndex + matchString.Length;
-                }
-
-                if (lastIndex < s.Length)
-                    sb.Append(s.Substring(lastIndex));
-
-                value = (T)Convert.ChangeType(sb.ToString(), typeof(T));
-                return true;
-            }
-            value = default;
-            return false;
-        }
-
-        private static Boolean TryGetBooleanValue<T>(out T value, object currentValue)
-        {
-            if (typeof(T) != typeof(Boolean) && typeof(T) != typeof(Boolean?))
-            {
-                value = default;
-                return false;
-            }
-
-            if (currentValue is T v) { value = v; return true; }
-
-            if (!Boolean.TryParse(currentValue.ToString(), out Boolean b))
-            {
-                value = default;
-                return false;
-            }
-
-            value = (T)Convert.ChangeType(b, typeof(T));
-            return true;
-        }
-
-        private Boolean TryGetHyperlink<T>(out T value)
-        {
-            if (typeof(T) == typeof(XLHyperlink))
-            {
-                var hyperlink = _hyperlink ?? Value as XLHyperlink;
-                if (hyperlink != null)
-                {
-                    value = (T)Convert.ChangeType(hyperlink, typeof(T));
-                    return true;
-                }
-            }
-
-            value = default;
-            return false;
-        }
-
-        private delegate Boolean ParseFunction<T>(String s, NumberStyles style, IFormatProvider provider, out T result);
-
-        private static Boolean TryGetBasicValue<T, U>(String currentValue, ParseFunction<U> parseFunction, out T value)
-        {
-            if (parseFunction.Invoke(currentValue, NumberStyles.Any, null, out U result))
-            {
-                value = (T)Convert.ChangeType(result, typeof(T).GetUnderlyingType());
-                return true;
-            }
-
-            value = default;
-            return false;
         }
 
         #endregion IXLCell Members
@@ -1767,107 +1370,12 @@ namespace ClosedXML.Excel
 
         #endregion IXLStylized Members
 
-        private Boolean SetTableHeaderValue(object value)
+        /// <summary>
+        /// Ensure the cell has style set directly on the cell, not inherited from column/row/worksheet styles.
+        /// </summary>
+        internal void PingStyle()
         {
-            foreach (var table in Worksheet.Tables.Where(t => t.ShowHeaderRow))
-            {
-                var cell = table.HeadersRow().CellsUsed(c => c.Address.Equals(this.Address)).FirstOrDefault();
-                if (cell != null)
-                {
-                    var oldName = cell.GetString();
-                    var field = table.Field(oldName);
-                    field.Name = value.ToString();
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private Boolean SetTableTotalsRowLabel(object value)
-        {
-            foreach (var table in Worksheet.Tables.Where(t => t.ShowTotalsRow))
-            {
-                var cell = table.TotalsRow().Cells(c => c.Address.Equals(this.Address)).FirstOrDefault();
-                if (cell != null)
-                {
-                    var field = table.Fields.First(f => f.Column.ColumnNumber() == cell.WorksheetColumn().ColumnNumber());
-                    field.TotalsRowFunction = XLTotalsRowFunction.None;
-
-                    SetInternalCellValueString(value.ObjectToInvariantString(), validate: true, parseToCachedValue: false);
-
-                    field.TotalsRowLabel = _cellValue;
-                    this.DataType = XLDataType.Text;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private bool SetRangeColumns(object value)
-        {
-            if (value is XLRangeColumns columns)
-            {
-                var cell = this;
-                foreach (var column in columns)
-                {
-                    cell.SetRange(column);
-                    cell = cell.CellRight();
-                }
-                return true;
-            }
-            else
-
-                return SetColumns(value);
-        }
-
-        private bool SetColumns(object value)
-        {
-            if (value is XLColumns columns)
-            {
-                var cell = this;
-                foreach (var column in columns)
-                {
-                    cell.SetRange(column);
-                    cell = cell.CellRight();
-                }
-                return true;
-            }
-            else
-                return false;
-        }
-
-        private bool SetRangeRows(object value)
-        {
-            if (value is XLRangeRows rows)
-            {
-                var cell = this;
-                foreach (var row in rows)
-                {
-                    cell.SetRange(row);
-                    cell = cell.CellBelow();
-                }
-                return true;
-            }
-            else
-                return SetRows(value);
-        }
-
-        private bool SetRows(object value)
-        {
-            if (value is XLRows rows)
-            {
-                var cell = this;
-                foreach (var row in rows)
-                {
-                    cell.SetRange(row);
-                    cell = cell.CellBelow();
-                }
-                return true;
-            }
-            else
-                return false;
+            StyleValue = StyleValue;
         }
 
         public XLRange AsRange()
@@ -1904,17 +1412,6 @@ namespace ClosedXML.Excel
             Clear(XLClearOptions.Sparklines);
         }
 
-        private bool IsDateFormat()
-        {
-            var style = GetStyleForRead();
-            return _dataType == XLDataType.Number
-                   && String.IsNullOrWhiteSpace(style.NumberFormat.Format)
-                   && ((style.NumberFormat.NumberFormatId >= 14
-                        && style.NumberFormat.NumberFormatId <= 22)
-                       || (style.NumberFormat.NumberFormatId >= 45
-                           && style.NumberFormat.NumberFormatId <= 47));
-        }
-
         private string GetFormat()
         {
             var style = GetStyleForRead();
@@ -1930,101 +1427,81 @@ namespace ClosedXML.Excel
                 return style.NumberFormat.Format;
         }
 
-        private bool SetRichText(object value)
+        public IXLCell CopyFrom(IXLRangeBase rangeObject)
         {
-            if (value is XLRichText asRichString)
+            if (rangeObject is null)
+                throw new ArgumentNullException(nameof(rangeObject));
+
+            var asRange = (XLRangeBase)rangeObject;
+            var maxRows = asRange.RowCount();
+            var maxColumns = asRange.ColumnCount();
+
+            var lastRow = Math.Min(_rowNumber + maxRows - 1, XLHelper.MaxRowNumber);
+            var lastColumn = Math.Min(_columnNumber + maxColumns - 1, XLHelper.MaxColumnNumber);
+
+            var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
+
+            if (!(asRange is XLRow || asRange is XLColumn))
             {
-                _richText = asRichString;
-                _dataType = XLDataType.Text;
-                return true;
+                targetRange.Clear();
             }
-            else
-                return false;
-        }
 
-        private Boolean SetRange(Object rangeObject)
-        {
-            var asRange = (rangeObject as XLRangeBase)
-                       ?? (rangeObject as XLCell)?.AsRange();
-
-            if (asRange != null)
+            var minRow = asRange.RangeAddress.FirstAddress.RowNumber;
+            var minColumn = asRange.RangeAddress.FirstAddress.ColumnNumber;
+            var cellsUsed = asRange.CellsUsed(XLCellsUsedOptions.All
+                                              & ~XLCellsUsedOptions.ConditionalFormats
+                                              & ~XLCellsUsedOptions.DataValidation
+                                              & ~XLCellsUsedOptions.MergedRanges);
+            foreach (var sourceCell in cellsUsed)
             {
-                var maxRows = asRange.RowCount();
-                var maxColumns = asRange.ColumnCount();
+                Worksheet.Cell(
+                    _rowNumber + sourceCell.Address.RowNumber - minRow,
+                    _columnNumber + sourceCell.Address.ColumnNumber - minColumn
+                    ).CopyFromInternal(sourceCell as XLCell,
+                    XLCellCopyOptions.All & ~XLCellCopyOptions.ConditionalFormats); //Conditional formats are copied separately
+            }
 
-                var lastRow = Math.Min(_rowNumber + maxRows - 1, XLHelper.MaxRowNumber);
-                var lastColumn = Math.Min(_columnNumber + maxColumns - 1, XLHelper.MaxColumnNumber);
-
-                var targetRange = Worksheet.Range(_rowNumber, _columnNumber, lastRow, lastColumn);
-
-                if (!(asRange is XLRow || asRange is XLColumn))
+            var rangesToMerge = asRange.Worksheet.Internals.MergedRanges
+                .Where(mr => asRange.Contains(mr))
+                .Select(mr =>
                 {
-                    targetRange.Clear();
-                }
+                    var firstRow = _rowNumber + (mr.RangeAddress.FirstAddress.RowNumber - asRange.RangeAddress.FirstAddress.RowNumber);
+                    var firstColumn = _columnNumber + (mr.RangeAddress.FirstAddress.ColumnNumber - asRange.RangeAddress.FirstAddress.ColumnNumber);
+                    return (IXLRange)Worksheet.Range
+                    (
+                        firstRow,
+                        firstColumn,
+                        firstRow + mr.RowCount() - 1,
+                        firstColumn + mr.ColumnCount() - 1
+                    );
+                })
+                .ToList();
 
-                var asAddress = asRange.RangeAddress;
-                var asFirst = asAddress.FirstAddress;
-                var minRow = asFirst.RowNumber;
-                var minColumn = asFirst.ColumnNumber;
-                var cellsUsed = asRange.CellsUsed(XLCellsUsedOptions.All
-                                                  & ~XLCellsUsedOptions.ConditionalFormats
-                                                  & ~XLCellsUsedOptions.DataValidation
-                                                  & ~XLCellsUsedOptions.MergedRanges);
-                foreach (var sourceCell in cellsUsed)
+            rangesToMerge.ForEach(r => r.Merge(false));
+
+            var dataValidations = asRange.Worksheet.DataValidations
+                .GetAllInRange(asRange.RangeAddress)
+                .ToList();
+
+            foreach (var dataValidation in dataValidations)
+            {
+                XLDataValidation newDataValidation = null;
+                foreach (var dvRange in dataValidation.Ranges.Where(r => r.Intersects(asRange)))
                 {
-                    Worksheet.Cell(
-                        _rowNumber + sourceCell.Address.RowNumber - minRow,
-                        _columnNumber + sourceCell.Address.ColumnNumber - minColumn
-                        ).CopyFromInternal(sourceCell as XLCell,
-                        XLCellCopyOptions.All & ~XLCellCopyOptions.ConditionalFormats); //Conditional formats are copied separately
-                }
-
-                var rangesToMerge = asRange.Worksheet.Internals.MergedRanges
-                    .Where(mr => asRange.Contains(mr))
-                    .Select(mr =>
+                    var dvTargetAddress = dvRange.RangeAddress.Relative(asRange.RangeAddress, targetRange.RangeAddress);
+                    var dvTargetRange = Worksheet.Range(dvTargetAddress);
+                    if (newDataValidation == null)
                     {
-                        var mrFirst = mr.RangeAddress.FirstAddress;
-                        var firstRow = _rowNumber + (mrFirst.RowNumber - asFirst.RowNumber);
-                        var firstColumn = _columnNumber + (mrFirst.ColumnNumber - asFirst.ColumnNumber);
-                        return (IXLRange)Worksheet.Range
-                        (
-                            firstRow,
-                            firstColumn,
-                            firstRow + mr.RowCount() - 1,
-                            firstColumn + mr.ColumnCount() - 1
-                        );
-                    })
-                    .ToList();
-
-                rangesToMerge.ForEach(r => r.Merge(false));
-
-                var dataValidations = asRange.Worksheet.DataValidations
-                    .GetAllInRange(asAddress)
-                    .ToList();
-
-                foreach (var dataValidation in dataValidations)
-                {
-                    XLDataValidation newDataValidation = null;
-                    foreach (var dvRange in dataValidation.Ranges.Where(r => r.Intersects(asRange)))
-                    {
-                        var dvTargetAddress = dvRange.RangeAddress.Relative(asAddress, targetRange.RangeAddress);
-                        var dvTargetRange = Worksheet.Range(dvTargetAddress);
-                        if (newDataValidation == null)
-                        {
-                            newDataValidation = dvTargetRange.CreateDataValidation() as XLDataValidation;
-                            newDataValidation.CopyFrom(dataValidation);
-                        }
-                        else
-                            newDataValidation.AddRange(dvTargetRange);
+                        newDataValidation = dvTargetRange.CreateDataValidation() as XLDataValidation;
+                        newDataValidation.CopyFrom(dataValidation);
                     }
+                    else
+                        newDataValidation.AddRange(dvTargetRange);
                 }
-
-                CopyConditionalFormatsFrom(asRange);
-
-                return true;
             }
 
-            return false;
+            CopyConditionalFormatsFrom(asRange);
+            return this;
         }
 
         private void CopyConditionalFormatsFrom(XLCell otherCell)
@@ -2054,33 +1531,29 @@ namespace ClosedXML.Excel
         private void CopyConditionalFormatsFrom(XLRangeBase fromRange)
         {
             var srcSheet = fromRange.Worksheet;
-            var fromAddress = fromRange.RangeAddress;
-            var fromFirst = fromAddress.FirstAddress;
-            int minRo = fromFirst.RowNumber;
-            int minCo = fromFirst.ColumnNumber;
-            if (srcSheet.ConditionalFormats.Any(r => r.Ranges.GetIntersectedRanges(fromAddress).Any()))
+            int minRo = fromRange.RangeAddress.FirstAddress.RowNumber;
+            int minCo = fromRange.RangeAddress.FirstAddress.ColumnNumber;
+            if (srcSheet.ConditionalFormats.Any(r => r.Ranges.GetIntersectedRanges(fromRange.RangeAddress).Any()))
             {
-                var fs = srcSheet.ConditionalFormats.SelectMany(cf => cf.Ranges.GetIntersectedRanges(fromAddress));
-                foreach (IXLRange range in fs)
+                var fs = srcSheet.ConditionalFormats.SelectMany(cf => cf.Ranges.GetIntersectedRanges(fromRange.RangeAddress)).ToArray();
+                if (fs.Any())
                 {
-                    var last = range.RangeAddress.LastAddress;
-                    minRo = Math.Max(minRo, last.RowNumber);
-                    minCo = Math.Max(minCo, last.ColumnNumber);
+                    minRo = fs.Max(r => r.RangeAddress.LastAddress.RowNumber);
+                    minCo = fs.Max(r => r.RangeAddress.LastAddress.ColumnNumber);
                 }
             }
-            int rCnt = minRo - fromFirst.RowNumber + 1;
-            int cCnt = minCo - fromFirst.ColumnNumber + 1;
+            int rCnt = minRo - fromRange.RangeAddress.FirstAddress.RowNumber + 1;
+            int cCnt = minCo - fromRange.RangeAddress.FirstAddress.ColumnNumber + 1;
             rCnt = Math.Min(rCnt, fromRange.RowCount());
             cCnt = Math.Min(cCnt, fromRange.ColumnCount());
             var toRange = Worksheet.Range(this, Worksheet.Cell(_rowNumber + rCnt - 1, _columnNumber + cCnt - 1));
-            var toAddress = toRange.RangeAddress;
             var formats = srcSheet.ConditionalFormats.Where(f => f.Ranges.GetIntersectedRanges(fromRange.RangeAddress).Any());
 
             foreach (var cf in formats.ToList())
             {
                 var fmtRanges = cf.Ranges
-                    .GetIntersectedRanges(fromAddress)
-                    .Select(r => r.RangeAddress.Intersection(fromAddress).Relative(fromAddress, toAddress).AsRange() as XLRange)
+                    .GetIntersectedRanges(fromRange.RangeAddress)
+                    .Select(r => r.RangeAddress.Intersection(fromRange.RangeAddress).Relative(fromRange.RangeAddress, toRange.RangeAddress).AsRange() as XLRange)
                     .ToList();
 
                 var c = new XLConditionalFormat(fmtRanges, true);
@@ -2115,284 +1588,35 @@ namespace ClosedXML.Excel
             mergeToDelete.ForEach(m => Worksheet.Internals.MergedRanges.Remove(m));
         }
 
-        private void SetValue(object value)
-        {
-            if (value == null)
-            {
-                this.Clear(XLClearOptions.Contents);
-                return;
-            }
-
-            FormulaA1 = String.Empty;
-            _richText = null;
-
-            var style = GetStyleForRead();
-            Boolean parsed = false;
-            string parsedValue = string.Empty;
-
-            ////
-            // Try easy parsing first. If that doesn't work, we'll have to ToString it and parse it slowly
-
-            // When number format starts with @, we treat any value as text - no parsing required
-            // This doesn't happen in the SetValue<T>() version
-            if (style.NumberFormat.Format == "@")
-            {
-                parsedValue = value.ObjectToInvariantString();
-
-                _dataType = XLDataType.Text;
-                if (parsedValue.Contains(Environment.NewLine) && !style.Alignment.WrapText)
-                    Style.Alignment.WrapText = true;
-
-                parsed = true;
-            }
-            else
-            {
-                // Don't accept strings, because we're going to try to parse them later
-                var tuple = SetKnownTypedValue(value, style, acceptString: false);
-                parsedValue = tuple.Item1;
-                parsed = tuple.Item2;
-            }
-
-            ////
-            if (!parsed)
-            {
-                // We'll have to parse it slowly :-(
-                parsedValue = DeduceCellValueByParsing(value.ToString(), style);
-            }
-
-            if (SetTableHeaderValue(parsedValue)) return;
-            if (SetTableTotalsRowLabel(parsedValue)) return;
-
-            SetInternalCellValueString(parsedValue, validate: true, parseToCachedValue: false);
-            CachedValue = null;
-        }
-
         private void SetDateTimeFormat(XLStyleValue style, Boolean onlyDatePart)
         {
-            _dataType = XLDataType.DateTime;
-
             if (style.NumberFormat.Format.Length == 0 && style.NumberFormat.NumberFormatId == 0)
                 Style.NumberFormat.NumberFormatId = onlyDatePart ? 14 : 22;
         }
 
         private void SetTimeSpanFormat(XLStyleValue style)
         {
-            _dataType = XLDataType.TimeSpan;
-
             if (style.NumberFormat.Format.Length == 0 && style.NumberFormat.NumberFormatId == 0)
                 Style.NumberFormat.NumberFormatId = 46;
         }
 
         internal string GetFormulaR1C1(string value)
         {
-            return GetFormula(value, FormulaConversionType.A1ToR1C1, 0, 0);
+            return XLCellFormula.GetFormula(value, FormulaConversionType.A1ToR1C1, new XLSheetPoint(_rowNumber, _columnNumber));
         }
 
         internal string GetFormulaA1(string value)
         {
-            return GetFormula(value, FormulaConversionType.R1C1ToA1, 0, 0);
-        }
-
-        private string GetFormula(string strValue, FormulaConversionType conversionType, int rowsToShift,
-                                  int columnsToShift)
-        {
-            if (String.IsNullOrWhiteSpace(strValue))
-                return String.Empty;
-
-            var value = ">" + strValue + "<";
-
-            var regex = conversionType == FormulaConversionType.A1ToR1C1 ? A1Regex : R1C1Regex;
-
-            var sb = new StringBuilder();
-            var lastIndex = 0;
-
-            foreach (var match in regex.Matches(value).Cast<Match>())
-            {
-                var matchString = match.Value;
-                var matchIndex = match.Index;
-                if (value.Substring(0, matchIndex).CharCount('"') % 2 == 0
-                    && value.Substring(0, matchIndex).CharCount('\'') % 2 == 0)
-                {
-                    // Check if the match is in between quotes
-                    sb.Append(value.Substring(lastIndex, matchIndex - lastIndex));
-                    sb.Append(conversionType == FormulaConversionType.A1ToR1C1
-                        ? GetR1C1Address(matchString, rowsToShift, columnsToShift)
-                        : GetA1Address(matchString, rowsToShift, columnsToShift));
-                }
-                else
-                    sb.Append(value.Substring(lastIndex, matchIndex - lastIndex + matchString.Length));
-                lastIndex = matchIndex + matchString.Length;
-            }
-
-            if (lastIndex < value.Length)
-                sb.Append(value.Substring(lastIndex));
-
-            var retVal = sb.ToString();
-            return retVal.Substring(1, retVal.Length - 2);
-        }
-
-        private string GetA1Address(string r1C1Address, int rowsToShift, int columnsToShift)
-        {
-            var addressToUse = r1C1Address.ToUpper();
-
-            if (addressToUse.Contains(':'))
-            {
-                var parts = addressToUse.Split(':');
-                var p1 = parts[0];
-                var p2 = parts[1];
-                string leftPart;
-                string rightPart;
-                if (p1.StartsWith("R"))
-                {
-                    leftPart = GetA1Row(p1, rowsToShift);
-                    rightPart = GetA1Row(p2, rowsToShift);
-                }
-                else
-                {
-                    leftPart = GetA1Column(p1, columnsToShift);
-                    rightPart = GetA1Column(p2, columnsToShift);
-                }
-
-                return leftPart + ":" + rightPart;
-            }
-
-            try
-            {
-                var rowPart = addressToUse.Substring(0, addressToUse.IndexOf("C"));
-                var rowToReturn = GetA1Row(rowPart, rowsToShift);
-
-                var columnPart = addressToUse.Substring(addressToUse.IndexOf("C"));
-                var columnToReturn = GetA1Column(columnPart, columnsToShift);
-
-                var retAddress = columnToReturn + rowToReturn;
-                return retAddress;
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                return "#REF!";
-            }
-        }
-
-        private string GetA1Column(string columnPart, int columnsToShift)
-        {
-            string columnToReturn;
-            if (columnPart == "C")
-                columnToReturn = XLHelper.GetColumnLetterFromNumber(_columnNumber + columnsToShift);
-            else
-            {
-                var bIndex = columnPart.IndexOf("[");
-                var mIndex = columnPart.IndexOf("-");
-                if (bIndex >= 0)
-                {
-                    columnToReturn = XLHelper.GetColumnLetterFromNumber(
-                        _columnNumber +
-                        Int32.Parse(columnPart.Substring(bIndex + 1, columnPart.Length - bIndex - 2)) + columnsToShift
-                        );
-                }
-                else if (mIndex >= 0)
-                {
-                    columnToReturn = XLHelper.GetColumnLetterFromNumber(
-                        _columnNumber + Int32.Parse(columnPart.Substring(mIndex)) + columnsToShift
-                        );
-                }
-                else
-                {
-                    columnToReturn = "$" +
-                                     XLHelper.GetColumnLetterFromNumber(Int32.Parse(columnPart.Substring(1)) +
-                                                                        columnsToShift);
-                }
-            }
-
-            return columnToReturn;
-        }
-
-        private string GetA1Row(string rowPart, int rowsToShift)
-        {
-            string rowToReturn;
-            if (rowPart == "R")
-                rowToReturn = (_rowNumber + rowsToShift).ToString();
-            else
-            {
-                var bIndex = rowPart.IndexOf("[");
-                if (bIndex >= 0)
-                {
-                    rowToReturn =
-                        (_rowNumber + Int32.Parse(rowPart.Substring(bIndex + 1, rowPart.Length - bIndex - 2)) +
-                         rowsToShift).ToString();
-                }
-                else
-                    rowToReturn = "$" + (Int32.Parse(rowPart.Substring(1)) + rowsToShift);
-            }
-
-            return rowToReturn;
-        }
-
-        private string GetR1C1Address(string a1Address, int rowsToShift, int columnsToShift)
-        {
-            if (a1Address.Contains(':'))
-            {
-                var parts = a1Address.Split(':');
-                var p1 = parts[0];
-                var p2 = parts[1];
-                if (Int32.TryParse(p1.Replace("$", string.Empty), out Int32 row1))
-                {
-                    var row2 = Int32.Parse(p2.Replace("$", string.Empty));
-                    var leftPart = GetR1C1Row(row1, p1.Contains('$'), rowsToShift);
-                    var rightPart = GetR1C1Row(row2, p2.Contains('$'), rowsToShift);
-                    return leftPart + ":" + rightPart;
-                }
-                else
-                {
-                    var column1 = XLHelper.GetColumnNumberFromLetter(p1.Replace("$", string.Empty));
-                    var column2 = XLHelper.GetColumnNumberFromLetter(p2.Replace("$", string.Empty));
-                    var leftPart = GetR1C1Column(column1, p1.Contains('$'), columnsToShift);
-                    var rightPart = GetR1C1Column(column2, p2.Contains('$'), columnsToShift);
-                    return leftPart + ":" + rightPart;
-                }
-            }
-
-            var address = XLAddress.Create(Worksheet, a1Address);
-
-            var rowPart = GetR1C1Row(address.RowNumber, address.FixedRow, rowsToShift);
-            var columnPart = GetR1C1Column(address.ColumnNumber, address.FixedColumn, columnsToShift);
-
-            return rowPart + columnPart;
-        }
-
-        private string GetR1C1Row(int rowNumber, bool fixedRow, int rowsToShift)
-        {
-            string rowPart;
-            rowNumber += rowsToShift;
-            var rowDiff = rowNumber - _rowNumber;
-            if (rowDiff != 0 || fixedRow)
-                rowPart = fixedRow ? "R" + rowNumber : "R[" + rowDiff + "]";
-            else
-                rowPart = "R";
-
-            return rowPart;
-        }
-
-        private string GetR1C1Column(int columnNumber, bool fixedColumn, int columnsToShift)
-        {
-            string columnPart;
-            columnNumber += columnsToShift;
-            var columnDiff = columnNumber - _columnNumber;
-            if (columnDiff != 0 || fixedColumn)
-                columnPart = fixedColumn ? "C" + columnNumber : "C[" + columnDiff + "]";
-            else
-                columnPart = "C";
-
-            return columnPart;
+            return XLCellFormula.GetFormula(value, FormulaConversionType.R1C1ToA1, new XLSheetPoint(_rowNumber, _columnNumber));
         }
 
         internal void CopyValuesFrom(XLCell source)
         {
-            _cellValue = source._cellValue;
-            _dataType = source._dataType;
+            SliceCellValue = source.SliceCellValue;
             FormulaR1C1 = source.FormulaR1C1;
-            _richText = source._richText == null ? null : new XLRichText(source._richText, source.Style.Font);
-            _comment = source._comment == null ? null : new XLComment(this, source._comment, source.Style.Font, source._comment.Style);
-            if (source._hyperlink != null)
+            SliceRichText = source.SliceRichText == null ? null : new XLRichText(this, source.SliceRichText, source.Style.Font);
+            SliceComment = source.SliceComment == null ? null : new XLComment(this, source.SliceComment, source.Style.Font, source.SliceComment.Style);
+            if (source.SliceHyperlink != null)
             {
                 SettingHyperlink = true;
                 SetHyperlink(new XLHyperlink(source.GetHyperlink()));
@@ -2476,15 +1700,12 @@ namespace ClosedXML.Excel
 
         private void CopyDataValidationFrom(XLCell otherCell)
         {
-            var eventTracking = Worksheet.EventTrackingEnabled;
-            Worksheet.EventTrackingEnabled = false;
             if (otherCell.HasDataValidation)
                 CopyDataValidation(otherCell, otherCell.GetDataValidation());
             else if (HasDataValidation)
             {
                 Worksheet.DataValidations.Delete(AsRange());
             }
-            Worksheet.EventTrackingEnabled = eventTracking;
         }
 
         internal void CopyDataValidation(XLCell otherCell, IXLDataValidation otherDv)
@@ -2773,16 +1994,6 @@ namespace ClosedXML.Excel
             return Worksheet.Cell(_rowNumber + rowsToShift, _columnNumber + columnsToShift);
         }
 
-        #region Nested type: FormulaConversionType
-
-        private enum FormulaConversionType
-        {
-            A1ToR1C1,
-            R1C1ToA1
-        };
-
-        #endregion Nested type: FormulaConversionType
-
         #region XLCell Above
 
         IXLCell IXLCell.CellAbove()
@@ -2879,37 +2090,123 @@ namespace ClosedXML.Excel
 
         #endregion XLCell Right
 
-        public Boolean HasFormula { get { return !String.IsNullOrWhiteSpace(FormulaA1); } }
+        public Boolean HasFormula => Formula is not null;
 
-        public Boolean HasArrayFormula { get { return FormulaA1.StartsWith("{"); } }
+        public Boolean HasArrayFormula => Formula?.Type == FormulaType.Array;
 
-        public IXLRangeAddress FormulaReference { get; set; }
-
-        public IXLRange CurrentRegion
+        public IXLRangeAddress FormulaReference
         {
             get
             {
-                return this.Worksheet.Range(FindCurrentRegion(this.AsRange()));
+                if (Formula is null)
+                    return null;
+
+                var range = Formula.Range;
+                if (range == default)
+                    return null;
+
+                return XLRangeAddress.FromSheetRange(Worksheet, range);
+            }
+            set
+            {
+                if (Formula is null)
+                    throw new ArgumentException("Cell doesn't contain a formula.");
+
+                if (value is null)
+                {
+                    Formula.Range = default;
+                    return;
+                }
+
+                if (value.Worksheet is not null && Worksheet != value.Worksheet)
+                    throw new ArgumentException("The reference worksheet must be same as worksheet of the cell or null.");
+
+                Formula.Range = XLSheetRange.FromRangeAddress(value);
             }
         }
 
-        internal IXLRangeAddress FindCurrentRegion(IXLRangeBase range)
+        public IXLRange CurrentRegion => Worksheet.Range(FindCurrentRegion());
+
+        private IXLRangeAddress FindCurrentRegion()
         {
-            var rangeAddress = range.RangeAddress;
+            var sheet = Worksheet;
 
-            var filledCells = range
-                .SurroundingCells(c => !(c as XLCell).IsEmpty(XLCellsUsedOptions.AllContents))
-                .Concat(this.Worksheet.Range(rangeAddress).Cells());
+            var minRow = _rowNumber;
+            var minCol = _columnNumber;
+            var maxRow = _rowNumber;
+            var maxCol = _columnNumber;
 
-            var grownRangeAddress = new XLRangeAddress(
-                new XLAddress(this.Worksheet, filledCells.Min(c => c.Address.RowNumber), filledCells.Min(c => c.Address.ColumnNumber), false, false),
-                new XLAddress(this.Worksheet, filledCells.Max(c => c.Address.RowNumber), filledCells.Max(c => c.Address.ColumnNumber), false, false)
-            );
+            bool hasRegionExpanded;
 
-            if (rangeAddress.Equals(grownRangeAddress))
-                return this.Worksheet.Range(grownRangeAddress).RangeAddress;
-            else
-                return FindCurrentRegion(this.Worksheet.Range(grownRangeAddress));
+            do
+            {
+                hasRegionExpanded = false;
+
+                var borderMinRow = Math.Max(minRow - 1, XLHelper.MinRowNumber);
+                var borderMaxRow = Math.Min(maxRow + 1, XLHelper.MaxRowNumber);
+                var borderMinColumn = Math.Max(minCol - 1, XLHelper.MinColumnNumber);
+                var borderMaxColumn = Math.Min(maxCol + 1, XLHelper.MaxColumnNumber);
+
+                if (minCol > XLHelper.MinColumnNumber &&
+                    !IsVerticalBorderBlank(sheet, borderMinColumn, borderMinRow, borderMaxRow))
+                {
+                    hasRegionExpanded = true;
+                    minCol = borderMinColumn;
+                }
+
+                if (maxCol < XLHelper.MaxColumnNumber &&
+                    !IsVerticalBorderBlank(sheet, borderMaxColumn, borderMinRow, borderMaxRow))
+                {
+                    hasRegionExpanded = true;
+                    maxCol = borderMaxColumn;
+                }
+
+                if (minRow > XLHelper.MinRowNumber &&
+                    !IsHorizontalBorderBlank(sheet, borderMinRow, borderMinColumn, borderMaxColumn))
+                {
+                    hasRegionExpanded = true;
+                    minRow = borderMinRow;
+                }
+
+                if (maxRow < XLHelper.MaxRowNumber &&
+                    !IsHorizontalBorderBlank(sheet, borderMaxRow, borderMinColumn, borderMaxColumn))
+                {
+                    hasRegionExpanded = true;
+                    maxRow = borderMaxRow;
+                }
+            } while (hasRegionExpanded);
+
+            return new XLRangeAddress(
+                new XLAddress(sheet, minRow, minCol, false, false),
+                new XLAddress(sheet, maxRow, maxCol, false, false));
+
+            static bool IsVerticalBorderBlank(XLWorksheet sheet, int borderColumn, int borderMinRow, int borderMaxRow)
+            {
+                for (var row = borderMinRow; row <= borderMaxRow; row++)
+                {
+                    var verticalBorderCell = sheet.Cell(row, borderColumn);
+                    if (!verticalBorderCell.IsEmpty(XLCellsUsedOptions.AllContents))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            static bool IsHorizontalBorderBlank(XLWorksheet sheet, int borderRow, int borderMinColumn, int borderMaxColumn)
+            {
+                for (var col = borderMinColumn; col <= borderMaxColumn; col++)
+                {
+                    var horizontalBorderCell = sheet.Cell(borderRow, col);
+                    if (!horizontalBorderCell.IsEmpty(XLCellsUsedOptions.AllContents))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
         }
 
         internal bool IsInferiorMergedCell()
@@ -2920,6 +2217,88 @@ namespace ClosedXML.Excel
         internal bool IsSuperiorMergedCell()
         {
             return this.IsMerged() && this.Address.Equals(this.MergedRange().RangeAddress.FirstAddress);
+        }
+
+        /// <summary>
+        /// Get glyph bounding boxes for each grapheme in the text. Box size is determined according to
+        /// the font of a grapheme. New lines are represented as default (all dimensions zero) box.
+        /// A line without any text (i.e. contains only new line) should be represented by a box
+        /// with zero advance width, but with a line height of corresponding font.
+        /// </summary>
+        /// <param name="engine">Engine used to determine box size.</param>
+        /// <param name="dpi">DPI used to determine size of glyphs.</param>
+        /// <param name="output">List where items are added.</param>
+        internal void GetGlyphBoxes(IXLGraphicEngine engine, Dpi dpi, List<GlyphBox> output)
+        {
+            var richText = SliceRichText;
+            if (richText is not null)
+            {
+                foreach (var richString in richText)
+                {
+                    IXLFontBase font = richString;
+                    AddGlyphs(richString.Text, font, engine, dpi, output);
+                }
+            }
+            else
+            {
+                var text = GetFormattedString();
+                AddGlyphs(text, Style.Font, engine, dpi, output);
+            }
+
+            static void AddGlyphs(string text, IXLFontBase font, IXLGraphicEngine engine, Dpi dpi, List<GlyphBox> output)
+            {
+                Span<int> zeroWidthJoiner = stackalloc int[1] { 0x200D };
+                var prevWasNewLine = false;
+                var graphemeStarts = StringInfo.ParseCombiningCharacters(text);
+                var textSpan = text.AsSpan();
+
+                // If we have more than 1 code unit per grapheme, the code units can
+                // be distributed through multiple grapheme. In the worst case, all extra
+                // code units are in exactly one grapheme -> allocate buffer of that size.
+                Span<int> codePointsBuffer = stackalloc int[1 + text.Length - graphemeStarts.Length];
+                for (var i = 0; i < graphemeStarts.Length; ++i)
+                {
+                    var startIdx = graphemeStarts[i];
+                    var slice = textSpan.Slice(startIdx);
+                    if (slice.TrySliceNewLine(out var eolLen))
+                    {
+                        i += eolLen - 1;
+                        if (prevWasNewLine)
+                        {
+                            // If there are consecutive new lines, we need height of new the lines between them
+                            var box = engine.GetGlyphBox(zeroWidthJoiner, font, dpi);
+                            output.Add(box);
+                        }
+
+                        output.Add(GlyphBox.LineBreak);
+                        prevWasNewLine = true;
+                    }
+                    else
+                    {
+                        var codeUnits = i + 1 < graphemeStarts.Length
+                            ? textSpan.Slice(startIdx, graphemeStarts[i + 1] - startIdx)
+                            : textSpan.Slice(startIdx);
+                        var count = codeUnits.ToCodePoints(codePointsBuffer);
+                        ReadOnlySpan<int> grapheme = codePointsBuffer.Slice(0, count);
+                        var box = engine.GetGlyphBox(grapheme, font, dpi);
+                        output.Add(box);
+                        prevWasNewLine = false;
+                    }
+                }
+            }
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                return (SheetPoint.GetHashCode() * 397) ^ Worksheet.GetHashCode();
+            }
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is XLCell cell && cell.Worksheet == Worksheet && cell.SheetPoint == SheetPoint;
         }
     }
 }

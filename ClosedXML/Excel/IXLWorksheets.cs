@@ -1,3 +1,5 @@
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -19,6 +21,8 @@ namespace ClosedXML.Excel
         IXLWorksheet Add(DataTable dataTable);
 
         IXLWorksheet Add(DataTable dataTable, String sheetName);
+
+        IXLWorksheet Add(DataTable dataTable, String sheetName, String tableName);
 
         void Add(DataSet dataSet);
 

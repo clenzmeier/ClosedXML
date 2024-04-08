@@ -1,6 +1,5 @@
 ﻿// Keep this file CodeMaid organised and cleaned
 using ClosedXML.Excel;
-using ClosedXML.Excel.CalcEngine.Exceptions;
 using NUnit.Framework;
 using System;
 using System.Globalization;
@@ -58,14 +57,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Acos_ThrowsNumberExceptionOutsideRange([Range(1.1, 3, 0.1)] double input)
         {
             // checking input and it's additive inverse as both are outside range.
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ACOS({0})", input.ToString(CultureInfo.InvariantCulture))));
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ACOS({0})", (-input).ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ACOS({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ACOS({0})", (-input).ToString(CultureInfo.InvariantCulture))));
         }
 
         [Theory]
         public void Acosh_NumbersBelow1ThrowNumberException([Range(-1, 0.9, 0.1)] double input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ACOSH({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ACOSH({0})", input.ToString(CultureInfo.InvariantCulture))));
         }
 
         [TestCase(1.2, 0.622362504)]
@@ -122,7 +121,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Acoth_ForPlusMinusXSmallerThan1_ThrowsNumberException([Range(-0.9, 0.9, 0.1)] double input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ACOTH({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ACOTH({0})", input.ToString(CultureInfo.InvariantCulture))));
         }
 
         [TestCase(-10, -0.100335348)]
@@ -157,21 +156,21 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("MCMLXXXIII ", 1983)]
         public void Arabic_ReturnsCorrectNumber(string roman, int arabic)
         {
-            var actual = (int)XLWorkbook.EvaluateExpr(string.Format($"ARABIC(\"{roman}\")"));
+            var actual = (double)XLWorkbook.EvaluateExpr(string.Format($"ARABIC(\"{roman}\")"));
             Assert.AreEqual(arabic, actual);
         }
 
         [Test]
         public void Arabic_ThrowsNumberExceptionOnMinus()
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr("ARABIC(\"-\")"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("ARABIC(\"-\")"));
         }
 
         [TestCase("- I")]
         [TestCase("roman")]
         public void Arabic_ThrowsValueExceptionOnInvalidNumber(string invalidRoman)
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr($"ARABIC(\"{invalidRoman}\")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"ARABIC(\"{invalidRoman}\")"));
         }
 
         [TestCase(-1, -1.570796327)]
@@ -204,8 +203,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Asin_ThrowsNumberExceptionWhenAbsOfInputGreaterThan1([Range(-3, -1.1, 0.1)] double input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ASIN({0})", input.ToString(CultureInfo.InvariantCulture))));
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ASIN({0})", (-input).ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ASIN({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ASIN({0})", (-input).ToString(CultureInfo.InvariantCulture))));
         }
 
         [TestCase(0, 0)]
@@ -330,7 +329,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Atan2_ThrowsDiv0ExceptionOn0And0()
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr(@"ATAN2(0, 0)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(@"ATAN2(0, 0)"));
         }
 
         [TestCase(-0.99, -2.64665241236225)]
@@ -360,8 +359,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Atanh_ThrowsNumberExceptionWhenAbsOfInput1OrGreater([Range(1, 5, 0.2)] double input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ATANH({0})", input.ToString(CultureInfo.InvariantCulture))));
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"ATANH({0})", (-input).ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ATANH({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"ATANH({0})", (-input).ToString(CultureInfo.InvariantCulture))));
         }
 
         [TestCase(0, 36, "0")]
@@ -424,25 +423,25 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("0", "2", @"""x""")]
         public void Base_ThrowsCellValueExceptionOnAnyInputNotANumber(string input, string theBase, string minLength)
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr($"BASE({input}, {theBase}, {minLength})"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"BASE({input}, {theBase}, {minLength})"));
         }
 
         [Theory]
         public void Base_ThrowsNumberExceptionOnBaseSmallerThan2([Range(-2, 1)] int theBase)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"BASE(0, {0})", theBase.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"BASE(0, {0})", theBase.ToString(CultureInfo.InvariantCulture))));
         }
 
         [Theory]
         public void Base_ThrowsNumberExceptionOnInputSmallerThan0([Range(-5, -1)] int input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"BASE({0}, 2)", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"BASE({0}, 2)", input.ToString(CultureInfo.InvariantCulture))));
         }
 
         [Theory]
         public void Base_ThrowsNumberExceptionOnRadixGreaterThan36([Range(37, 40)] int radix)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"BASE(1, {0})", radix.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"BASE(1, {0})", radix.ToString(CultureInfo.InvariantCulture))));
         }
 
         [TestCase(24.3, 5, 25)]
@@ -462,7 +461,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(6.7, -1)]
         public void Ceiling_ThrowsNumberExceptionOnInvalidInput(double input, double significance)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr($"CEILING({input.ToInvariantString()}, {significance.ToInvariantString()})"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"CEILING({input.ToInvariantString()}, {significance.ToInvariantString()})"));
         }
 
         [TestCase(24.3, 5, null, 25)]
@@ -498,6 +497,16 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             var actual = (double)XLWorkbook.EvaluateExpr($"CEILING.MATH({parameters})");
             Assert.AreEqual(expectedResult, actual, tolerance);
+        }
+
+        [Test]
+        public void Combin()
+        {
+            object actual1 = XLWorkbook.EvaluateExpr("Combin(200, 2)");
+            Assert.AreEqual(19900.0, actual1);
+
+            object actual2 = XLWorkbook.EvaluateExpr("Combin(20.1, 2.9)");
+            Assert.AreEqual(190.0, actual2);
         }
 
         [Theory]
@@ -538,13 +547,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Combin_ThrowsNumberExceptionForAnyArgumentSmaller0([Range(-4, -1)] int smaller0)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(
                 string.Format(
                     @"COMBIN({0}, {1})",
                     smaller0.ToString(CultureInfo.InvariantCulture),
                     (-smaller0).ToString(CultureInfo.InvariantCulture))));
 
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(
                 string.Format(
                     @"COMBIN({0}, {1})",
                     (-smaller0).ToString(CultureInfo.InvariantCulture),
@@ -555,12 +564,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"\"")]
         public void Combin_ThrowsNumericExceptionForAnyArgumentNotNumeric(string input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(
                 string.Format(
                     @"COMBIN({0}, 1)",
                     input?.ToString(CultureInfo.InvariantCulture))));
 
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(
                 string.Format(
                     @"COMBIN(1, {0})",
                     input?.ToString(CultureInfo.InvariantCulture))));
@@ -572,7 +581,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Combina_CalculatesCorrectValues(int number, int chosen, int expectedResult)
         {
             var actualResult = XLWorkbook.EvaluateExpr($"COMBINA({number}, {chosen})");
-            Assert.AreEqual(expectedResult, (long)actualResult);
+            Assert.AreEqual(expectedResult, (double)actualResult);
         }
 
         [Theory]
@@ -586,7 +595,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(2, -2)]
         public void Combina_ThrowsNumExceptionOnInvalidValues(int number, int chosen)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(
                 string.Format(
                     @"COMBINA({0}, {1})",
                     number.ToString(CultureInfo.InvariantCulture),
@@ -603,7 +612,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 number.ToString(CultureInfo.InvariantCulture),
                 chosen.ToString(CultureInfo.InvariantCulture)));
 
-            Assert.AreEqual(expectedResult, (long)actualResult);
+            Assert.AreEqual(expectedResult, (double)actualResult);
         }
 
         [TestCase(0, 1)]
@@ -688,13 +697,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Cot_Input0()
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr("COT(0)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("COT(0)"));
         }
 
         [Test]
         public void Cot_On0_ThrowsDivisionByZeroException()
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr(@"COTH(0)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(@"COTH(0)"));
         }
 
         [TestCase(-10, -1.000000004)]
@@ -726,7 +735,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Csc_On0_ThrowsDivisionByZeroException()
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr(@"CSC(0)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(@"CSC(0)"));
         }
 
         [TestCase(-10, 1.838163961)]
@@ -774,7 +783,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Csch_ReturnsDivisionByZeroErrorOnInput0()
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr("CSCH(0)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("CSCH(0)"));
         }
 
         [TestCase("FF", 16, 255)]
@@ -789,19 +798,26 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Decimal_ReturnsErrorForRadiansGreater36([Range(37, 255)] int radix)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr($"DECIMAL(\"0\", {radix})"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"DECIMAL(\"0\", {radix})"));
         }
 
         [Theory]
         public void Decimal_ReturnsErrorForRadiansSmaller2([Range(-5, 1)] int radix)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr($"DECIMAL(\"0\", {radix})"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"DECIMAL(\"0\", {radix})"));
         }
 
         [Test]
         public void Decimal_ZeroIsZeroInAnyRadix([Range(2, 36)] int radix)
         {
             Assert.AreEqual(0, XLWorkbook.EvaluateExpr($"DECIMAL(\"0\", {radix})"));
+        }
+
+        [Test]
+        public void Degrees()
+        {
+            var actual = (double)XLWorkbook.EvaluateExpr("DEGREES(PI())");
+            Assert.AreEqual(180, actual, XLHelper.Epsilon);
         }
 
         [TestCase(0, 0)]
@@ -827,15 +843,40 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expected, actual, tolerance);
         }
 
+        [Test]
+        public void Even()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Even(3)");
+            Assert.AreEqual(4, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(2)");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(-1)");
+            Assert.AreEqual(-2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(-2)");
+            Assert.AreEqual(-2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(0)");
+            Assert.AreEqual(0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(1.5)");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Even(2.01)");
+            Assert.AreEqual(4, actual);
+        }
+
         [TestCase(1.5, 2)]
         [TestCase(3, 4)]
         [TestCase(2, 2)]
         [TestCase(-1, -2)]
         [TestCase(0, 0)]
         [TestCase(Math.PI, 4)]
-        public void Even_ReturnsCorrectResults(double input, int expectedResult)
+        public void Even_ReturnsCorrectResults(double input, double expectedResult)
         {
-            var actual = (int)XLWorkbook.EvaluateExpr(string.Format(@"EVEN({0})", input.ToString(CultureInfo.InvariantCulture)));
+            var actual = (double)XLWorkbook.EvaluateExpr(string.Format(@"EVEN({0})", input.ToString(CultureInfo.InvariantCulture)));
             Assert.AreEqual(expectedResult, actual);
         }
 
@@ -856,6 +897,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             var actual = (double)XLWorkbook.EvaluateExpr(string.Format(@"EXP({0})", input.ToString(CultureInfo.InvariantCulture)));
             Assert.AreEqual(expectedResult, actual, tolerance);
+        }
+
+        [Test]
+        public void Fact()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Fact(5.9)");
+            Assert.AreEqual(120.0, actual);
         }
 
         [TestCase(0, 1L)]
@@ -887,13 +935,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void Fact_ThrowsNumberExceptionForNegativeInput([Range(-10, -1)] int input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"FACT({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"FACT({0})", input.ToString(CultureInfo.InvariantCulture))));
         }
 
         [Test]
         public void Fact_ThrowsValueExceptionForNonNumericInput()
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr(string.Format(@"FACT(""x"")")));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(string.Format(@"FACT(""x"")")));
+        }
+
+        [Test]
+        public void FactDouble()
+        {
+            object actual1 = XLWorkbook.EvaluateExpr("FactDouble(6)");
+            Assert.AreEqual(48.0, actual1);
+            object actual2 = XLWorkbook.EvaluateExpr("FactDouble(7)");
+            Assert.AreEqual(105.0, actual2);
         }
 
         [TestCase(0, 1L)]
@@ -928,13 +985,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Theory]
         public void FactDouble_ThrowsNumberExceptionForInputSmallerThanMinus1([Range(-10, -2)] int input)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr(string.Format(@"FACTDOUBLE({0})", input.ToString(CultureInfo.InvariantCulture))));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(string.Format(@"FACTDOUBLE({0})", input.ToString(CultureInfo.InvariantCulture))));
         }
 
         [Test]
         public void FactDouble_ThrowsValueExceptionForNonNumericInput()
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr(string.Format(@"FACTDOUBLE(""x"")")));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(string.Format(@"FACTDOUBLE(""x"")")));
         }
 
         [TestCase(24.3, 5, 20)]
@@ -953,13 +1010,13 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(-6.7, 0)]
         public void Floor_ThrowsDivisionByZeroOnZeroSignificance(double input, double significance)
         {
-            Assert.Throws<DivisionByZeroException>(() => XLWorkbook.EvaluateExpr($"FLOOR({input.ToInvariantString()}, {significance.ToInvariantString()})"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr($"FLOOR({input.ToInvariantString()}, {significance.ToInvariantString()})"));
         }
 
         [TestCase(6.7, -1)]
         public void Floor_ThrowsNumberExceptionOnInvalidInput(double input, double significance)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr($"FLOOR({input.ToInvariantString()}, {significance.ToInvariantString()})"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"FLOOR({input.ToInvariantString()}, {significance.ToInvariantString()})"));
         }
 
         [Test]
@@ -999,12 +1056,187 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expectedResult, actual, tolerance);
         }
 
+        [Test]
+        public void Gcd()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Gcd(24, 36)");
+            Assert.AreEqual(12, actual);
+
+            object actual1 = XLWorkbook.EvaluateExpr("Gcd(5, 0)");
+            Assert.AreEqual(5, actual1);
+
+            object actual2 = XLWorkbook.EvaluateExpr("Gcd(0, 5)");
+            Assert.AreEqual(5, actual2);
+
+            object actual3 = XLWorkbook.EvaluateExpr("Gcd(240, 360, 30)");
+            Assert.AreEqual(30, actual3);
+        }
+
         [TestCase(8.9, 8)]
         [TestCase(-8.9, -9)]
         public void Int(double input, double expected)
         {
             var actual = XLWorkbook.EvaluateExpr(string.Format(@"INT({0})", input.ToString(CultureInfo.InvariantCulture)));
             Assert.AreEqual(expected, actual);
+        }
+
+        [Test]
+        public void Lcm()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Lcm(24, 36)");
+            Assert.AreEqual(72, actual);
+
+            object actual1 = XLWorkbook.EvaluateExpr("Lcm(5, 0)");
+            Assert.AreEqual(0, actual1);
+
+            object actual2 = XLWorkbook.EvaluateExpr("Lcm(0, 5)");
+            Assert.AreEqual(0, actual2);
+
+            object actual3 = XLWorkbook.EvaluateExpr("Lcm(240, 360, 30)");
+            Assert.AreEqual(720, actual3);
+        }
+
+        [Test]
+        public void MDeterm()
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+            ws.Cell("A1").SetValue(2).CellRight().SetValue(4);
+            ws.Cell("A2").SetValue(3).CellRight().SetValue(5);
+
+            XLCellValue actual;
+
+            ws.Cell("A5").FormulaA1 = "MDeterm(A1:B2)";
+            actual = ws.Cell("A5").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(-2.0, (double)actual));
+
+            ws.Cell("A6").FormulaA1 = "Sum(A5)";
+            actual = ws.Cell("A6").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(-2.0, (double)actual));
+
+            ws.Cell("A7").FormulaA1 = "Sum(MDeterm(A1:B2))";
+            actual = ws.Cell("A7").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(-2.0, (double)actual));
+        }
+
+        [Test]
+        public void MInverse()
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+            ws.Cell("A1").SetValue(1).CellRight().SetValue(2).CellRight().SetValue(1);
+            ws.Cell("A2").SetValue(3).CellRight().SetValue(4).CellRight().SetValue(-1);
+            ws.Cell("A3").SetValue(0d).CellRight().SetValue(2).CellRight().SetValue(0d);
+
+            XLCellValue actual;
+
+            ws.Cell("A5").FormulaA1 = "MInverse(A1:C3)";
+            actual = ws.Cell("A5").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(0.25, (double)actual));
+
+            ws.Cell("A6").FormulaA1 = "Sum(A5)";
+            actual = ws.Cell("A6").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(0.25, (double)actual));
+
+            ws.Cell("A7").FormulaA1 = "Sum(MInverse(A1:C3))";
+            actual = ws.Cell("A7").Value;
+
+            Assert.IsTrue(XLHelper.AreEqual(0.5, (double)actual));
+        }
+
+        [Test]
+        public void MMult()
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+            ws.Cell("A1").SetValue(2).CellRight().SetValue(4);
+            ws.Cell("A2").SetValue(3).CellRight().SetValue(5);
+            ws.Cell("A3").SetValue(2).CellRight().SetValue(4);
+            ws.Cell("A4").SetValue(3).CellRight().SetValue(5);
+
+            Object actual;
+
+            ws.Cell("A5").FormulaA1 = "MMult(A1:B2, A3:B4)";
+            actual = ws.Cell("A5").Value;
+
+            Assert.AreEqual(16.0, actual);
+
+            ws.Cell("A6").FormulaA1 = "Sum(A5)";
+            actual = ws.Cell("A6").Value;
+
+            Assert.AreEqual(16.0, actual);
+
+            ws.Cell("A7").FormulaA1 = "Sum(MMult(A1:B2, A3:B4))";
+            actual = ws.Cell("A7").Value;
+
+            Assert.AreEqual(102.0, actual);
+        }
+
+        [Test]
+        public void MMult_HandlesNonSquareMatrices()
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+
+            // 2x3
+            ws.Cell("A1").SetValue(1).CellRight().SetValue(3).CellRight().SetValue(5);
+            ws.Cell("A2").SetValue(2).CellRight().SetValue(4).CellRight().SetValue(6);
+
+            // 3x4
+            ws.Cell("A3").SetValue(10).CellRight().SetValue(13).CellRight().SetValue(16).CellRight().SetValue(19);
+            ws.Cell("A4").SetValue(11).CellRight().SetValue(14).CellRight().SetValue(17).CellRight().SetValue(20);
+            ws.Cell("A5").SetValue(12).CellRight().SetValue(15).CellRight().SetValue(18).CellRight().SetValue(21);
+
+            Object actual;
+
+            // 2x4 output expected:
+            // 103, 130, 157, 184
+            // 136, 172, 208, 244
+            ws.Cell("A6").FormulaA1 = "MMult(A1:C2, A3:D5)";
+
+            actual = ws.Cell("A6").Value;
+            Assert.AreEqual(103.0, actual);
+
+            ws.Cell("A7").FormulaA1 = "Sum(MMult(A1:C2, A3:D5))";
+            actual = ws.Cell("A7").Value;
+
+            Assert.AreEqual(1334, actual);
+        }
+
+        [TestCase("A2:C2", "A3:C3")] // 1x3 and 1x3
+        [TestCase("A2:C4", "A5:C5")] // 3x3 and 1x3
+        [TestCase("A2:C5", "A6:D6")] // 3x4 and 1x4
+        public void MMult_ThrowsWhenArray1RowsNotEqualToArray2Cols(string array1Range, string array2Range)
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+
+            ws.Cells($"{array1Range}").Value = 1.0;
+            ws.Cells($"{array2Range}").Value = 1.0;
+
+            ws.Cell("A1").FormulaA1 = $"MMULT({array1Range},{array2Range})";
+
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A1").Value);
+        }
+
+        [TestCase("")]
+        [TestCase("Text")]
+        public void MMult_ThrowsWhenCellsContainInvalidInput(string invalidInput)
+        {
+            IXLWorksheet ws = new XLWorkbook().AddWorksheet("Sheet1");
+
+            // 2x3
+            ws.Cell("A1").SetValue(1).CellRight().SetValue(3).CellRight().SetValue(invalidInput);
+            ws.Cell("A2").SetValue(2).CellRight().SetValue(4).CellRight().SetValue(6);
+
+            // 3x4
+            ws.Cell("A3").SetValue(10).CellRight().SetValue(13).CellRight().SetValue(16).CellRight().SetValue(19);
+            ws.Cell("A4").SetValue(11).CellRight().SetValue(14).CellRight().SetValue(17).CellRight().SetValue(20);
+            ws.Cell("A5").SetValue(12).CellRight().SetValue(15).CellRight().SetValue(18).CellRight().SetValue(21);
+
+            ws.Cell("A6").FormulaA1 = "MMULT(A1:C2,A3:D4)";
+
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("A6").Value);
         }
 
         [Test]
@@ -1064,14 +1296,158 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [DefaultFloatingPointTolerance(1e-12)]
         public double MRound(double number, double multiple)
         {
-            return (double)XLWorkbook.EvaluateExpr($"MROUND({number}, {multiple})");
+            return (double)XLWorkbook.EvaluateExpr(string.Format(CultureInfo.InvariantCulture, "MROUND({0}, {1})", number, multiple));
         }
 
         [TestCase(123456.123, -10)]
         [TestCase(-123456.123, 5)]
         public void MRoundExceptions(double number, double multiple)
         {
-            Assert.Throws<NumberException>(() => XLWorkbook.EvaluateExpr($"MROUND({number}, {multiple})"));
+            Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(FormattableString.Invariant($"MROUND({number}, {multiple})")));
+        }
+
+        [Test]
+        public void Multinomial()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Multinomial(2,3,4)");
+            Assert.AreEqual(1260.0, actual);
+        }
+
+        [Test]
+        public void Odd()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Odd(1.5)");
+            Assert.AreEqual(3, actual);
+
+            object actual1 = XLWorkbook.EvaluateExpr("Odd(3)");
+            Assert.AreEqual(3, actual1);
+
+            object actual2 = XLWorkbook.EvaluateExpr("Odd(2)");
+            Assert.AreEqual(3, actual2);
+
+            object actual3 = XLWorkbook.EvaluateExpr("Odd(-1)");
+            Assert.AreEqual(-1, actual3);
+
+            object actual4 = XLWorkbook.EvaluateExpr("Odd(-2)");
+            Assert.AreEqual(-3, actual4);
+
+            actual = XLWorkbook.EvaluateExpr("Odd(0)");
+            Assert.AreEqual(1, actual);
+        }
+
+        [Test]
+        public void Product()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Product(2,3,4)");
+            Assert.AreEqual(24.0, actual);
+        }
+
+        [Test]
+        public void Quotient()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Quotient(5,2)");
+            Assert.AreEqual(2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Quotient(4.5,3.1)");
+            Assert.AreEqual(1, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Quotient(-10,3)");
+            Assert.AreEqual(-3, actual);
+        }
+
+        [Test]
+        public void Radians()
+        {
+            var actual = (double)XLWorkbook.EvaluateExpr("Radians(270)");
+            Assert.AreEqual(4.71238898038469, actual, XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void Roman()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Roman(3046, 1)");
+            Assert.AreEqual("MMMXLVI", actual);
+
+            actual = XLWorkbook.EvaluateExpr("Roman(270)");
+            Assert.AreEqual("CCLXX", actual);
+
+            actual = XLWorkbook.EvaluateExpr("Roman(3999, true)");
+            Assert.AreEqual("MMMCMXCIX", actual);
+        }
+
+        [Test]
+        public void Round()
+        {
+            object actual = XLWorkbook.EvaluateExpr("Round(2.15, 1)");
+            Assert.AreEqual(2.2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(2.149, 1)");
+            Assert.AreEqual(2.1, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(-1.475, 2)");
+            Assert.AreEqual(-1.48, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(21.5, -1)");
+            Assert.AreEqual(20.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(626.3, -3)");
+            Assert.AreEqual(1000.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(1.98, -1)");
+            Assert.AreEqual(0.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("Round(-50.55, -2)");
+            Assert.AreEqual(-100.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("ROUND(59 * 0.535, 2)"); // (59 * 0.535) = 31.565
+            Assert.AreEqual(31.57, actual);
+
+            actual = XLWorkbook.EvaluateExpr("ROUND(59 * -0.535, 2)"); // (59 * -0.535) = -31.565
+            Assert.AreEqual(-31.57, actual);
+        }
+
+        [Test]
+        public void RoundDown()
+        {
+            object actual = XLWorkbook.EvaluateExpr("RoundDown(3.2, 0)");
+            Assert.AreEqual(3.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundDown(76.9, 0)");
+            Assert.AreEqual(76.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundDown(3.14159, 3)");
+            Assert.AreEqual(3.141, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundDown(-3.14159, 1)");
+            Assert.AreEqual(-3.1, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundDown(31415.92654, -2)");
+            Assert.AreEqual(31400.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundDown(0, 3)");
+            Assert.AreEqual(0.0, actual);
+        }
+
+        [Test]
+        public void RoundUp()
+        {
+            object actual = XLWorkbook.EvaluateExpr("RoundUp(3.2, 0)");
+            Assert.AreEqual(4.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundUp(76.9, 0)");
+            Assert.AreEqual(77.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundUp(3.14159, 3)");
+            Assert.AreEqual(3.142, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundUp(-3.14159, 1)");
+            Assert.AreEqual(-3.2, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundUp(31415.92654, -2)");
+            Assert.AreEqual(31500.0, actual);
+
+            actual = XLWorkbook.EvaluateExpr("RoundUp(0, 3)");
+            Assert.AreEqual(0.0, actual);
         }
 
         [TestCase(0, 1)]
@@ -1134,7 +1510,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         public void Sec_ThrowsCellValueExceptionOnNonNumericValue()
         {
-            Assert.Throws<CellValueException>(() => XLWorkbook.EvaluateExpr(@"SEC(""number"")"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"SEC(""number"")"));
         }
 
         [TestCase(-9, 0.00024682)]
@@ -1161,6 +1537,268 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                     @"SECH({0})",
                     (-input).ToString(CultureInfo.InvariantCulture)));
             Assert.AreEqual(expectedOutput, resultForNegative, 0.00001);
+        }
+
+        [Test]
+        public void SeriesSum()
+        {
+            Assert.AreEqual(40.0, XLWorkbook.EvaluateExpr("SERIESSUM(2,3,4,5)"));
+
+            var wb = new XLWorkbook();
+            IXLWorksheet ws = wb.AddWorksheet("Sheet1");
+            ws.Cell("A2").FormulaA1 = "PI()/4";
+            ws.Cell("A3").Value = 1;
+            ws.Cell("A4").FormulaA1 = "-1/FACT(2)";
+            ws.Cell("A5").FormulaA1 = "1/FACT(4)";
+            ws.Cell("A6").FormulaA1 = "-1/FACT(6)";
+
+            var actual = ws.Evaluate("SERIESSUM(A2,0,2,A3:A6)");
+            Assert.IsTrue(Math.Abs(0.70710321482284566 - (double)actual) < XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void SqrtPi()
+        {
+            var actual = (double)XLWorkbook.EvaluateExpr("SqrtPi(1)");
+            Assert.AreEqual(1.7724538509055159, actual, XLHelper.Epsilon);
+
+            actual = (double)XLWorkbook.EvaluateExpr("SqrtPi(2)");
+            Assert.AreEqual(2.5066282746310002, actual, XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void SubtotalAverage()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 2;
+            ws.Cell("A2").Value = 3;
+            ws.Cell("A3").Value = "A";
+
+            object actual = ws.Evaluate("SUBTOTAL(1,A1,A2)");
+            Assert.AreEqual(2.5, actual);
+
+            actual = ws.Evaluate(@"SUBTOTAL(1,A1,A2,A3)");
+            Assert.AreEqual(2.5, actual);
+        }
+
+        [Test]
+        public void SubtotalCalc()
+        {
+            var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.NamedRanges.Add("subtotalrange", "A37:A38");
+
+            ws.Cell("A1").Value = 2;
+            ws.Cell("A2").Value = 4;
+            ws.Cell("A3").FormulaA1 = "SUBTOTAL(9, A1:A2)"; // simple add subtotal
+            ws.Cell("A4").Value = 8;
+            ws.Cell("A5").Value = 16;
+            ws.Cell("A6").FormulaA1 = "SUBTOTAL(9, A4:A5)"; // simple add subtotal
+            ws.Cell("A7").Value = 32;
+            ws.Cell("A8").Value = 64;
+            ws.Cell("A9").FormulaA1 = "SUM(A7:A8)"; // func but not subtotal
+            ws.Cell("A10").Value = 128;
+            ws.Cell("A11").Value = 256;
+            ws.Cell("A12").FormulaA1 = "SUBTOTAL(1, A10:A11)"; // simple avg subtotal
+            ws.Cell("A13").Value = 512;
+            ws.Cell("A14").FormulaA1 = "SUBTOTAL(9, A1:A13)"; // subtotals in range
+            ws.Cell("A15").Value = 1024;
+            ws.Cell("A16").Value = 2048;
+            ws.Cell("A17").FormulaA1 = "42 + SUBTOTAL(9, A15:A16)"; // simple add subtotal in formula
+            ws.Cell("A18").Value = 4096;
+            ws.Cell("A19").FormulaA1 = "SUBTOTAL(9, A15:A18)"; // subtotals in range
+            ws.Cell("A20").Value = 8192;
+            ws.Cell("A21").Value = 16384;
+            ws.Cell("A22").FormulaA1 = @"32768 * SEARCH(""SUBTOTAL(9, A1:A2)"", A28)"; // subtotal literal in formula
+            ws.Cell("A23").FormulaA1 = "SUBTOTAL(9, A20:A22)"; // subtotal literal in formula in range
+            ws.Cell("A24").Value = 65536;
+            ws.Cell("A25").FormulaA1 = "A23"; // link to subtotal
+            ws.Cell("A26").FormulaA1 = "PRODUCT(SUBTOTAL(9, A24:A25), 2)"; // subtotal as parameter in func
+            ws.Cell("A27").Value = 131072;
+            ws.Cell("A28").Value = "SUBTOTAL(9, A1:A2)"; // subtotal literal
+            ws.Cell("A29").FormulaA1 = "SUBTOTAL(9, A27:A28)"; // subtotal literal in range
+            ws.Cell("A30").FormulaA1 = "SUBTOTAL(9, A31:A32)"; // simple add subtotal backward
+            ws.Cell("A31").Value = 262144;
+            ws.Cell("A32").Value = 524288;
+            ws.Cell("A33").FormulaA1 = "SUBTOTAL(9, A20:A32)"; // subtotals in range
+            ws.Cell("A34").FormulaA1 = @"SUBTOTAL(VALUE(""9""), A1:A33, A35:A41)"; // func as parameter in subtotal and many ranges
+            ws.Cell("A35").Value = 1048576;
+            ws.Cell("A36").FormulaA1 = "SUBTOTAL(9, A31:A32, A35)"; // many ranges
+            ws.Cell("A37").Value = 2097152;
+            ws.Cell("A38").Value = 4194304;
+            ws.Cell("A39").FormulaA1 = "SUBTOTAL(3*3, subtotalrange)"; // formula as parameter in subtotal and named range
+            ws.Cell("A40").Value = 8388608;
+            ws.Cell("A41").FormulaA1 = "PRODUCT(SUBTOTAL(A4+1, A35:A40), 2)"; // formula with link as parameter in subtotal
+            ws.Cell("A42").FormulaA1 = "PRODUCT(SUBTOTAL(A4+1, A35:A40), 2) + SUBTOTAL(A4+1, A35:A40)"; // two subtotals in one formula
+
+            Assert.AreEqual(6, ws.Cell("A3").Value);
+            Assert.AreEqual(24, ws.Cell("A6").Value);
+            Assert.AreEqual(192, ws.Cell("A12").Value);
+            Assert.AreEqual(1118, ws.Cell("A14").Value);
+            Assert.AreEqual(3114, ws.Cell("A17").Value);
+            Assert.AreEqual(7168, ws.Cell("A19").Value);
+            Assert.AreEqual(57344, ws.Cell("A23").Value);
+            Assert.AreEqual(245760, ws.Cell("A26").Value);
+            Assert.AreEqual(131072, ws.Cell("A29").Value);
+            Assert.AreEqual(786432, ws.Cell("A30").Value);
+            Assert.AreEqual(1097728, ws.Cell("A33").Value);
+            Assert.AreEqual(16834654, ws.Cell("A34").Value);
+            Assert.AreEqual(1835008, ws.Cell("A36").Value);
+            Assert.AreEqual(6291456, ws.Cell("A39").Value);
+            Assert.AreEqual(31457280, ws.Cell("A41").Value);
+            Assert.AreEqual(47185920, ws.Cell("A42").Value);
+        }
+
+        [Test]
+        public void SubtotalCount()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate("SUBTOTAL(2,A1:A2)");
+            Assert.AreEqual(2, actual);
+
+            actual = ws.Evaluate(@"SUBTOTAL(2,A2:A3)");
+            Assert.AreEqual(1, actual);
+        }
+
+        [Test]
+        public void SubtotalCountA()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "");
+
+            var actual = ws.Evaluate("SUBTOTAL(3,A1,A2)");
+            Assert.AreEqual(2.0, actual);
+
+            actual = ws.Evaluate(@"SUBTOTAL(3,A3,A2)");
+            Assert.AreEqual(1.0, actual);
+        }
+
+        [Test]
+        public void SubtotalMax()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(4,A1:A3)");
+            Assert.AreEqual(3.0, actual);
+        }
+
+        [Test]
+        public void SubtotalMin()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(5,A1:A3)");
+            Assert.AreEqual(2.0, actual);
+        }
+
+        [Test]
+        public void SubtotalProduct()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"Subtotal(6,A1,A2,A3)");
+            Assert.AreEqual(6.0, actual);
+        }
+
+        [Test]
+        public void SubtotalStDev()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(7,A1:A3)");
+            Assert.IsTrue(Math.Abs(0.70710678118654757 - (double)actual) < XLHelper.Epsilon);
+        }
+
+        [Test]
+        public void SubtotalStDevP()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(8,A1:A3)");
+            Assert.AreEqual(0.5, actual);
+        }
+
+        [Test]
+        public void SubtotalSum()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(9,A1:A3)");
+            Assert.AreEqual(5.0, actual);
+        }
+
+        [Test]
+        public void SubtotalVar()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 5, 4, "A", 8, 5);
+
+            var actual = ws.Evaluate(@"SUBTOTAL(10,A1:A5)");
+            Assert.AreEqual(3, actual);
+        }
+
+        [Test]
+        public void SubtotalVarP()
+        {
+            using var wb = new XLWorkbook();
+            var ws = AddWorksheetWithCellValues(wb, 2, 3, "A");
+
+            var actual = ws.Evaluate(@"SUBTOTAL(11,A1:A3)");
+            Assert.AreEqual(0.25, actual);
+        }
+
+        [Test]
+        public void Sum()
+        {
+            IXLCell cell = new XLWorkbook().AddWorksheet("Sheet1").FirstCell();
+            IXLCell fCell = cell.SetValue(1).CellBelow().SetValue(2).CellBelow();
+            fCell.FormulaA1 = "sum(A1:A2)";
+
+            Assert.AreEqual(3.0, fCell.Value);
+        }
+
+        [Test]
+        public void SumDateTimeAndNumber()
+        {
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet("Sheet1");
+                ws.Cell("A1").Value = 1;
+                ws.Cell("A2").Value = new DateTime(2018, 1, 1);
+                Assert.AreEqual(43102, ws.Evaluate("SUM(A1:A2)"));
+
+                ws.Cell("A1").Value = 2;
+                ws.Cell("A2").FormulaA1 = "DATE(2018,1,1)";
+                Assert.AreEqual(43103, ws.Evaluate("SUM(A1:A2)"));
+            }
+        }
+
+        [TestCase(9, "SUMIF(A:B, \"A*\", C:C)")]
+        [TestCase(9, "SUMIF(A1:B6, \"A*\", C1:C6)")]
+        public void SumIf_InputRangeHasMultipleColumns(int expectedOutcome, string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Data");
+            var data = new object[]
+            {
+                    new { Id = "AA", Id2 = "BA", Value = 2},
+                    new { Id = "AB", Id2 = "BB", Value = 3},
+                    new { Id = "BA", Id2 = "AA", Value = 2},
+                    new { Id = "BB", Id2 = "AB", Value = 1},
+                    new { Id = "AC", Id2 = "AC", Value = 4},
+            };
+            ws.Cell("A1").InsertTable(data);
+
+            Assert.AreEqual(expectedOutcome, ws.Evaluate(formula));
         }
 
         /// <summary>
@@ -1284,6 +1922,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             }
         }
 
+        [Test]
+        public void SumIfs_MultidimensionalRanges()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.FirstCell().InsertData(new object[]
+            {
+                (10, 10, 1, 2),
+                (20, 15, 2, 4),
+                (30, 20, 3, 6),
+                (40, 25, 4, 8),
+                (50, 30, 5, 10),
+            });
+            Assert.AreEqual(30, ws.Evaluate("SUMIFS(C1:D5,A1:B5,\">20\")"));
+        }
+
         /// <summary>
         /// refers to Example 2 to SumIf from the Excel documentation.
         /// As SumIfs should behave the same if called with three parameters, we can take that example here again.
@@ -1325,7 +1979,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
                 ws.Cell(1, 3).Value = 300000;
 
-                var actualResult = ws.Evaluate(formula).CastTo<double>();
+                var actualResult = (double)ws.Evaluate(formula);
                 Assert.AreEqual(expectedResult, actualResult);
             }
         }
@@ -1418,10 +2072,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 ws.Cell(row, 2).Value = "Carrots";
                 ws.Cell(row, 3).Value = "Sarah";
 
-                var actualResult = ws.Evaluate(formula).CastTo<Double>();
+                var actualResult = ws.Evaluate(formula);
 
-                Assert.AreEqual(expectedResult, actualResult, tolerance);
+                Assert.AreEqual(expectedResult, (double)actualResult, tolerance);
             }
+        }
+
+        [TestCase("SUMIFS(D1:E5,A1:B5,\"A*\",C1:C5,\">2\")")]
+        [TestCase("SUMIFS(H1:I3,A1:B3,1,D1:F2,2)")]
+        [TestCase("SUMIFS(D:E,A:B,\"A*\",C:C,\">2\")")]
+        public void SumIfs_ReturnsErrorWhenRangeDimensionsAreNotSame(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(formula));
         }
 
         [Test]
@@ -1431,14 +2095,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             {
                 var ws = wb.AddWorksheet("Sheet1");
 
-                ws.FirstCell().Value = Enumerable.Range(1, 10);
-                ws.FirstCell().CellRight().Value = Enumerable.Range(1, 10).Reverse();
+                ws.FirstCell().InsertData(Enumerable.Range(1, 10));
+                ws.FirstCell().CellRight().InsertData(Enumerable.Range(1, 10).Reverse());
 
                 Assert.AreEqual(2, ws.Evaluate("SUMPRODUCT(A2)"));
                 Assert.AreEqual(55, ws.Evaluate("SUMPRODUCT(A1:A10)"));
                 Assert.AreEqual(220, ws.Evaluate("SUMPRODUCT(A1:A10, B1:B10)"));
 
-                Assert.Throws<NoValueAvailableException>(() => ws.Evaluate("SUMPRODUCT(A1:A10, B1:B5)"));
+                Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("SUMPRODUCT(A1:A10, B1:B5)"));
 
                 // Blank cells and cells with text should be treated as zeros
                 ws.Range("A1:A5").Clear();
@@ -1447,6 +2111,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 ws.Range("A1:A5").SetValue("asdf");
                 Assert.AreEqual(110, ws.Evaluate("SUMPRODUCT(A1:A10, B1:B10)"));
             }
+        }
+
+        [Test]
+        public void SumSq()
+        {
+            Object actual;
+
+            actual = XLWorkbook.EvaluateExpr(@"SumSq(3,4)");
+            Assert.AreEqual(25.0, actual);
         }
 
         [Test]
@@ -1466,6 +2139,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         {
             var actual = (double)XLWorkbook.EvaluateExpr($"TRUNC({input.ToString(CultureInfo.InvariantCulture)}, {digits})");
             Assert.AreEqual(expectedResult, actual);
+        }
+
+        private static IXLWorksheet AddWorksheetWithCellValues(XLWorkbook wb, params XLCellValue[] values)
+        {
+            var ws = wb.AddWorksheet();
+            for (var row = 1; row <= values.Length; ++row)
+                ws.Cell(row, 1).Value = values[row - 1];
+
+            return ws;
         }
     }
 }
